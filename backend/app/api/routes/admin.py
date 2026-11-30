@@ -5,8 +5,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import PlainTextResponse
+from PIL import Image
 from pydantic import BaseModel, Field
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import require_permission, require_roles
@@ -36,7 +38,11 @@ from app.models.models import (
     User,
     UserRole,
 )
-from app.services.ai_client import process_product_image_ai, rebuild_recommendation_from_override
+from app.services.ai_client import (
+    process_product_image_ai,
+    rebuild_recommendation_from_override,
+    run_garment_analysis_bytes,
+)
 from app.services.audit import ensure_default_roles, record_audit_log
 from app.services.inventory import adjust_variant_stock, restore_stock_on_cancellation
 from app.services.settings_service import get_all_settings, upsert_settings
@@ -509,6 +515,20 @@ def admin_list_products(
     return [_serialize_admin_product(p) for p in query.all()]
 
 
+def _resolve_valid_fk(db: Session, model: Any, raw_id: Optional[str]) -> Optional[str]:
+    if not raw_id or not str(raw_id).strip():
+        return None
+    val = str(raw_id).strip()
+    found = db.query(model).filter(model.id == val).first()
+    if found:
+        return found.id
+    if hasattr(model, "slug"):
+        by_slug = db.query(model).filter(model.slug == val).first()
+        if by_slug:
+            return by_slug.id
+    return None
+
+
 @router.post("/products", status_code=201)
 def admin_create_product(
     payload: ProductCreateIn,
@@ -516,8 +536,9 @@ def admin_create_product(
     actor: User = Depends(require_permission("products:write")),
     db: Session = Depends(get_db),
 ):
-    if db.query(Product).filter(Product.sku == payload.sku.strip()).first():
-        raise HTTPException(status_code=409, detail=f"SKU '{payload.sku}' already exists. Please use a unique SKU.")
+    sku_clean = payload.sku.strip()
+    if db.query(Product).filter(Product.sku == sku_clean).first():
+        raise HTTPException(status_code=409, detail=f"SKU '{sku_clean}' already exists. Please use a unique SKU.")
 
     base_slug = payload.slug or _slugify(payload.name)
     slug = base_slug
@@ -528,34 +549,44 @@ def admin_create_product(
 
     data = payload.model_dump(exclude={"variants"})
     data["slug"] = slug
-    data["sku"] = payload.sku.strip()
-    prod = Product(**data)
-    db.add(prod)
-    db.flush()
+    data["sku"] = sku_clean
+    data["category_id"] = _resolve_valid_fk(db, Category, data.get("category_id"))
+    data["collection_id"] = _resolve_valid_fk(db, Collection, data.get("collection_id"))
+    data["size_chart_id"] = _resolve_valid_fk(db, SizeChart, data.get("size_chart_id"))
 
-    for idx, v in enumerate(payload.variants):
-        v_sku = v.sku.strip()
-        if db.query(ProductVariant).filter(ProductVariant.sku == v_sku).first():
-            v_sku = f"{v_sku}-{idx + 1}"
-        var = ProductVariant(product_id=prod.id, **{**v.model_dump(), "sku": v_sku})
-        db.add(var)
+    try:
+        prod = Product(**data)
+        db.add(prod)
         db.flush()
-        if v.stock_quantity > 0:
-            db.add(
-                InventoryTransaction(
-                    variant_id=var.id,
-                    transaction_type="initial",
-                    quantity_delta=v.stock_quantity,
-                    stock_after=v.stock_quantity,
-                    supplier_name=prod.supplier_name,
-                    unit_cost_paise=v.cost_price_paise,
-                    notes="Initial product creation stock",
-                    performed_by=actor.id,
-                )
-            )
 
-    record_audit_log(db, actor.id, "product_create", "product", prod.id, {"name": prod.name, "sku": prod.sku}, request)
-    db.commit()
+        for idx, v in enumerate(payload.variants):
+            v_sku = v.sku.strip()
+            suffix = 1
+            while db.query(ProductVariant).filter(ProductVariant.sku == v_sku).first():
+                v_sku = f"{v.sku.strip()}-{idx + 1}-{suffix}"
+                suffix += 1
+            var = ProductVariant(product_id=prod.id, **{**v.model_dump(), "sku": v_sku})
+            db.add(var)
+            db.flush()
+            if v.stock_quantity > 0:
+                db.add(
+                    InventoryTransaction(
+                        variant_id=var.id,
+                        transaction_type="initial",
+                        quantity_delta=v.stock_quantity,
+                        stock_after=v.stock_quantity,
+                        supplier_name=prod.supplier_name,
+                        unit_cost_paise=v.cost_price_paise,
+                        notes="Initial product creation stock",
+                        performed_by=actor.id,
+                    )
+                )
+
+        record_audit_log(db, actor.id, "product_create", "product", prod.id, {"name": prod.name, "sku": prod.sku}, request)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=f"Could not save product due to duplicate or invalid reference: {exc.orig}")
     prod = (
         db.query(Product)
         .options(joinedload(Product.category), joinedload(Product.variants), joinedload(Product.images))
@@ -577,6 +608,12 @@ def admin_update_product(
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found.")
     updates = payload.model_dump(exclude_unset=True)
+    if "category_id" in updates:
+        updates["category_id"] = _resolve_valid_fk(db, Category, updates["category_id"])
+    if "collection_id" in updates:
+        updates["collection_id"] = _resolve_valid_fk(db, Collection, updates["collection_id"])
+    if "size_chart_id" in updates:
+        updates["size_chart_id"] = _resolve_valid_fk(db, SizeChart, updates["size_chart_id"])
     for k, v in updates.items():
         setattr(prod, k, v)
     if "ai_recommendations_enabled" in updates:
@@ -785,6 +822,39 @@ def admin_delete_product_image(
     record_audit_log(db, actor.id, "product_image_delete", "product_image", image_id, request=request)
     db.commit()
     return {"message": "Image removed."}
+
+
+# Instant AI Colour Preview when Admin Selects a Garment Image (before saving product)
+@router.post("/ai/preview-colour")
+async def admin_preview_image_colour(
+    file: UploadFile = File(...),
+    _actor: User = Depends(require_permission("products:write")),
+):
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Uploaded image is empty.")
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Image exceeds 10 MB limit.")
+    try:
+        with Image.open(io.BytesIO(raw)) as img:
+            img = img.convert("RGB")
+            img.thumbnail((960, 960))
+            buf = io.BytesIO()
+            img.save(buf, format="WEBP", quality=88)
+            cleaned_bytes = buf.getvalue()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Please upload a valid JPG, PNG, or WebP garment photo.")
+
+    result = run_garment_analysis_bytes(cleaned_bytes)
+    return {
+        "dominant_colour_name": result.get("dominant_colour_name", "Neutral"),
+        "dominant_hex": result.get("dominant_hex", "#B89B5E"),
+        "colour_temperature": result.get("colour_temperature", "neutral"),
+        "confidence_score": float(result.get("confidence_score", 0.0)),
+        "palette": result.get("palette", []),
+        "recommended_undertones": result.get("recommendations", {}).get("recommended_undertones", []),
+        "styling_explanation": result.get("recommendations", {}).get("styling_explanation", ""),
+    }
 
 
 # Product Image Upload + Automatic Real AI Colour Extraction

@@ -19,12 +19,15 @@ import {
   Settings,
   Shield,
   ShoppingCart,
+  Sparkles,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { API_BASE, apiFetch, formatINR } from "@/lib/api";
 import { useStore } from "@/context/StoreContext";
 import { AdminProductEditorModal } from "@/components/AdminProductEditorModal";
+import { translateColourNameTa } from "@/lib/colourTamil";
 
 type AdminTab =
   | "products"
@@ -93,7 +96,14 @@ export default function AdminDashboardPage() {
   // Add Product form state
   const [creatingProduct, setCreatingProduct] = useState(false);
   const [createFormMsg, setCreateFormMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const [newProdFile, setNewProdFile] = useState<File | null>(null);
+  const [newProdFiles, setNewProdFiles] = useState<{ file: File; previewUrl: string }[]>([]);
+  const [detectingColour, setDetectingColour] = useState(false);
+  const [detectedColour, setDetectedColour] = useState<{
+    dominant_colour_name: string;
+    dominant_hex: string;
+    colour_temperature?: string;
+    palette?: { name: string; hex: string }[];
+  } | null>(null);
   const [newProd, setNewProd] = useState({
     name: "",
     name_ta: "",
@@ -106,7 +116,6 @@ export default function AdminDashboardPage() {
     fit: "Regular",
     sleeve_type: "Three-Quarter Sleeve",
     neck_type: "V-Neck",
-    occasion: "Festive",
     wash_care: "Gentle cold hand wash separately.",
     mrp_inr: "1499",
     selling_inr: "1099",
@@ -114,8 +123,8 @@ export default function AdminDashboardPage() {
     status: "published",
   });
   const [draftVariants, setDraftVariants] = useState<DraftVariant[]>([
-    { size: "M", colour_name: "Soft Lavender", colour_hex: "#C5B4D6", mrp_inr: "1499", selling_inr: "1099", cost_inr: "620", stock: "10" },
-    { size: "L", colour_name: "Soft Lavender", colour_hex: "#C5B4D6", mrp_inr: "1499", selling_inr: "1099", cost_inr: "620", stock: "8" },
+    { size: "M", colour_name: "", colour_hex: "#B89B5E", mrp_inr: "1499", selling_inr: "1099", cost_inr: "620", stock: "10" },
+    { size: "L", colour_name: "", colour_hex: "#B89B5E", mrp_inr: "1499", selling_inr: "1099", cost_inr: "620", stock: "8" },
   ]);
 
   const [newCat, setNewCat] = useState({ name: "", name_ta: "", description: "", show_on_homepage: true });
@@ -141,10 +150,10 @@ export default function AdminDashboardPage() {
     setTimeout(() => setToast(null), 5000);
   };
 
-  // Auth gate: wait until auth session finishes checking before redirecting
+  // Auth gate: wait until auth session finishes checking before redirecting to unified login
   useEffect(() => {
     if (authReady && (!user || !user.is_admin)) {
-      router.replace("/admin");
+      router.replace("/account");
     }
   }, [authReady, user, router]);
 
@@ -215,7 +224,7 @@ export default function AdminDashboardPage() {
 
   const handleSignOut = async () => {
     await logout();
-    router.replace("/admin");
+    router.replace("/account");
   };
 
   if (!user || !user.is_admin) {
@@ -226,6 +235,68 @@ export default function AdminDashboardPage() {
     );
   }
 
+  // Automatically detect colour from the primary product photo via Computer Vision
+  const runAutoColourDetection = async (file: File) => {
+    setDetectingColour(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await apiFetch<any>("/admin/ai/preview-colour", {
+        method: "POST",
+        body: fd,
+      });
+      setDetectedColour(res);
+      const detName = res.dominant_colour_name || "Standard";
+      const detHex = res.dominant_hex || "#B89B5E";
+      setDraftVariants((prev) =>
+        prev.map((dv) => ({
+          ...dv,
+          colour_name: detName,
+          colour_hex: detHex,
+        }))
+      );
+      notify(`AI detected colour: ${detName} (${detHex}) — auto-filled for all sizes!`);
+    } catch (err: any) {
+      notify(err.message || "Could not auto-detect colour from image.", "err");
+    } finally {
+      setDetectingColour(false);
+    }
+  };
+
+  const handleSelectProductPhotos = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const added = Array.from(fileList).map((file) => ({
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    const hadNone = newProdFiles.length === 0;
+    const nextList = [...newProdFiles, ...added];
+    setNewProdFiles(nextList);
+    // Run automatic AI colour extraction on the first photo immediately
+    if (hadNone || !detectedColour) {
+      await runAutoColourDetection(added[0].file);
+    }
+  };
+
+  const handleRemoveDraftPhoto = (idx: number) => {
+    const target = newProdFiles[idx];
+    if (target) URL.revokeObjectURL(target.previewUrl);
+    const nextList = newProdFiles.filter((_, i) => i !== idx);
+    setNewProdFiles(nextList);
+    if (nextList.length === 0) {
+      setDetectedColour(null);
+    } else if (idx === 0) {
+      runAutoColourDetection(nextList[0].file);
+    }
+  };
+
+  const applyDetectedShadeToVariants = (colourName: string, colourHex: string) => {
+    setDetectedColour((prev) =>
+      prev ? { ...prev, dominant_colour_name: colourName, dominant_hex: colourHex } : { dominant_colour_name: colourName, dominant_hex: colourHex }
+    );
+    setDraftVariants((prev) => prev.map((dv) => ({ ...dv, colour_name: colourName, colour_hex: colourHex })));
+  };
+
   // Handlers
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -234,22 +305,29 @@ export default function AdminDashboardPage() {
     try {
       const cleanSku =
         newProd.sku.trim() ||
-        `SHU-${newProd.name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 5).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`;
+        `SHU-${(newProd.name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 5) || "DRESS").toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`;
 
-      const variantsPayload = draftVariants.map((dv, idx) => ({
-        sku: `${cleanSku}-${dv.colour_name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 3).toUpperCase()}-${dv.size.toUpperCase()}-${idx + 1}`,
-        size: dv.size.trim() || "M",
-        colour_name: dv.colour_name.trim() || "Standard",
-        colour_hex: dv.colour_hex || "#B89B5E",
-        mrp_paise: Math.max(0, Math.round(Number(dv.mrp_inr || newProd.mrp_inr || 0) * 100)),
-        selling_price_paise: Math.max(0, Math.round(Number(dv.selling_inr || newProd.selling_inr || 0) * 100)),
-        cost_price_paise:
-          (dv.cost_inr || newProd.cost_inr) !== ""
-            ? Math.max(0, Math.round(Number(dv.cost_inr || newProd.cost_inr) * 100))
-            : null,
-        stock_quantity: Math.max(0, Math.round(Number(dv.stock || 0))),
-        is_available: true,
-      }));
+      const fallbackColourName = detectedColour?.dominant_colour_name || "Standard";
+      const fallbackColourHex = detectedColour?.dominant_hex || "#B89B5E";
+
+      const variantsPayload = draftVariants.map((dv, idx) => {
+        const colName = dv.colour_name.trim() || fallbackColourName;
+        const colHex = dv.colour_hex || fallbackColourHex;
+        return {
+          sku: `${cleanSku}-${(colName.replace(/[^a-zA-Z0-9]/g, "").slice(0, 3) || "STD").toUpperCase()}-${(dv.size.trim() || "M").toUpperCase()}-${idx + 1}`,
+          size: dv.size.trim() || "M",
+          colour_name: colName,
+          colour_hex: colHex,
+          mrp_paise: Math.max(0, Math.round(Number(dv.mrp_inr || newProd.mrp_inr || 0) * 100)),
+          selling_price_paise: Math.max(0, Math.round(Number(dv.selling_inr || newProd.selling_inr || 0) * 100)),
+          cost_price_paise:
+            (dv.cost_inr || newProd.cost_inr) !== ""
+              ? Math.max(0, Math.round(Number(dv.cost_inr || newProd.cost_inr) * 100))
+              : null,
+          stock_quantity: Math.max(0, Math.round(Number(dv.stock || 0))),
+          is_available: true,
+        };
+      });
 
       const created = await apiFetch<any>("/admin/products", {
         method: "POST",
@@ -265,7 +343,7 @@ export default function AdminDashboardPage() {
           fit: newProd.fit || null,
           sleeve_type: newProd.sleeve_type || null,
           neck_type: newProd.neck_type || null,
-          occasion: newProd.occasion || null,
+          occasion: null,
           wash_care: newProd.wash_care || null,
           mrp_paise: Math.max(0, Math.round(Number(newProd.mrp_inr || 0) * 100)),
           selling_price_paise: Math.max(0, Math.round(Number(newProd.selling_inr || 0) * 100)),
@@ -277,24 +355,35 @@ export default function AdminDashboardPage() {
       });
 
       let extraNote = "";
-      if (newProdFile && created?.id) {
-        const fd = new FormData();
-        fd.append("file", newProdFile);
-        fd.append("view_type", "front");
-        fd.append("is_primary", "true");
-        fd.append("run_ai", "true");
-        const imgRes = await apiFetch<any>(`/admin/products/${created.id}/images`, {
-          method: "POST",
-          body: fd,
-        });
-        extraNote = ` & AI detected ${imgRes.ai_analysis?.dominant_colour_name || "palette"}.`;
+      if (newProdFiles.length > 0 && created?.id) {
+        let uploadedCount = 0;
+        let aiColourName = detectedColour?.dominant_colour_name || "";
+        for (let i = 0; i < newProdFiles.length; i++) {
+          const item = newProdFiles[i];
+          const fd = new FormData();
+          fd.append("file", item.file);
+          fd.append("view_type", i === 0 ? "front" : i === 1 ? "back" : "detail");
+          fd.append("is_primary", i === 0 ? "true" : "false");
+          fd.append("run_ai", i === 0 ? "true" : "false");
+          const imgRes = await apiFetch<any>(`/admin/products/${created.id}/images`, {
+            method: "POST",
+            body: fd,
+          });
+          uploadedCount += 1;
+          if (imgRes.ai_analysis?.dominant_colour_name) {
+            aiColourName = imgRes.ai_analysis.dominant_colour_name;
+          }
+        }
+        extraNote = ` · Uploaded ${uploadedCount} photo${uploadedCount > 1 ? "s" : ""}${aiColourName ? ` (AI Colour: ${aiColourName})` : ""}.`;
       }
 
-      const msg = `Added "${created.name}" (${created.variants?.length || 0} variants)${extraNote}`;
+      const msg = `Added "${created.name}" (${created.variants?.length || 0} sizes)${extraNote}`;
       setCreateFormMsg({ type: "ok", text: msg });
       notify(msg);
+      newProdFiles.forEach((f) => URL.revokeObjectURL(f.previewUrl));
       setNewProd({ ...newProd, name: "", name_ta: "", sku: "", short_description: "" });
-      setNewProdFile(null);
+      setNewProdFiles([]);
+      setDetectedColour(null);
       await loadTabData();
     } catch (err: any) {
       const errText = err.message || "Unable to create product.";
@@ -305,18 +394,30 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleUploadProductImage = async (productId: string, file: File) => {
-    const form = new FormData();
-    form.append("file", file);
-    form.append("view_type", "front");
-    form.append("is_primary", "true");
-    form.append("run_ai", "true");
+  const handleUploadProductImages = async (productId: string, fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
     try {
-      const res = await apiFetch<any>(`/admin/products/${productId}/images`, {
-        method: "POST",
-        body: form,
-      });
-      notify(`Image uploaded & AI detected: ${res.ai_analysis?.dominant_colour_name || "completed"}`);
+      const files = Array.from(fileList);
+      let aiColour = "";
+      for (let i = 0; i < files.length; i++) {
+        const form = new FormData();
+        form.append("file", files[i]);
+        form.append("view_type", i === 0 ? "front" : i === 1 ? "back" : "detail");
+        form.append("is_primary", i === 0 ? "true" : "false");
+        form.append("run_ai", i === 0 ? "true" : "false");
+        const res = await apiFetch<any>(`/admin/products/${productId}/images`, {
+          method: "POST",
+          body: form,
+        });
+        if (res.ai_analysis?.dominant_colour_name) {
+          aiColour = res.ai_analysis.dominant_colour_name;
+        }
+      }
+      notify(
+        `Uploaded ${files.length} photo${files.length > 1 ? "s" : ""}${
+          aiColour ? ` · AI detected: ${aiColour}` : ""
+        }`
+      );
       loadTabData();
     } catch (err: any) {
       notify(err.message, "err");
@@ -559,9 +660,123 @@ export default function AdminDashboardPage() {
             <form onSubmit={handleCreateProduct} className="bg-white border border-champagne/40 p-4 sm:p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-beige pb-3">
                 <h2 className="font-display text-2xl text-obsidian">Add New Product</h2>
-                <span className="text-[11px] font-ui text-muted">Leave SKU blank to auto-generate</span>
+                <span className="text-[11px] font-ui text-muted">
+                  Upload photos first to auto-detect colour, then fill Size, MRP, Selling Price &amp; Quantity
+                </span>
               </div>
 
+              {/* Step 1: Multiple Product Photos + Instant AI Colour Auto-Fetch */}
+              <div className="bg-ivory/70 border border-champagne/45 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-ui text-xs uppercase tracking-wider text-obsidian font-semibold">
+                      1. Upload Product Photos (Multiple Allowed) — Auto Colour Fetch
+                    </p>
+                    <p className="text-[11px] text-muted mt-0.5">
+                      Select one or multiple photos (Front, Back, Detail). Colour &amp; colour name are detected automatically.
+                    </p>
+                  </div>
+                  <label className="btn-primary py-2 px-4 text-[11px] cursor-pointer shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    {newProdFiles.length > 0 ? "Add More Photos" : "Select Photos (Multiple)"}
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        handleSelectProductPhotos(e.target.files);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {/* Live AI Detected Colour Display */}
+                {detectingColour && (
+                  <div className="flex items-center gap-2 text-xs font-ui text-champagne bg-white border border-champagne/40 px-3.5 py-2.5">
+                    <Sparkles className="w-4 h-4 animate-pulse" />
+                    <span>Detecting garment colour from uploaded photo...</span>
+                  </div>
+                )}
+
+                {detectedColour && !detectingColour && (
+                  <div className="bg-white border border-champagne p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span
+                        className="w-10 h-10 border border-obsidian/25 shrink-0"
+                        style={{ backgroundColor: detectedColour.dominant_hex }}
+                      />
+                      <div>
+                        <p className="font-ui text-[10px] uppercase tracking-[0.16em] text-champagne flex items-center gap-1">
+                          <Sparkles className="w-3 h-3" /> Auto-Detected Product Colour
+                        </p>
+                        <p className="text-sm font-semibold text-obsidian">
+                          {detectedColour.dominant_colour_name}{" "}
+                          <span className="font-tamil text-xs font-normal text-muted">
+                            ({translateColourNameTa(detectedColour.dominant_colour_name)})
+                          </span>
+                        </p>
+                        <p className="text-[11px] font-ui text-muted uppercase">
+                          {detectedColour.dominant_hex} · Auto-applied to all size rows below
+                        </p>
+                      </div>
+                    </div>
+
+                    {detectedColour.palette && detectedColour.palette.length > 1 && (
+                      <div className="space-y-1">
+                        <p className="text-[10px] font-ui uppercase text-muted">Other Detected Shades (Click to switch):</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {detectedColour.palette.slice(0, 4).map((sw) => (
+                            <button
+                              key={`${sw.name}-${sw.hex}`}
+                              type="button"
+                              onClick={() => applyDetectedShadeToVariants(sw.name, sw.hex)}
+                              className="inline-flex items-center gap-1.5 border border-beige bg-ivory/60 hover:border-obsidian px-2 py-1 text-[11px]"
+                            >
+                              <span
+                                className="w-3 h-3 border border-obsidian/20"
+                                style={{ backgroundColor: sw.hex }}
+                              />
+                              <span>{sw.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Multiple Uploaded Photo Previews */}
+                {newProdFiles.length > 0 && (
+                  <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-3">
+                    {newProdFiles.map((item, idx) => (
+                      <div key={item.previewUrl} className="relative bg-white border border-beige">
+                        <div className="aspect-[3/4] overflow-hidden bg-ivory">
+                          <img
+                            src={item.previewUrl}
+                            alt={`Product preview ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <span className="absolute top-1.5 left-1.5 bg-obsidian/85 text-ivory text-[9px] font-ui uppercase px-1.5 py-0.5">
+                          {idx === 0 ? "Primary" : `Photo ${idx + 1}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveDraftPhoto(idx)}
+                          aria-label="Remove photo"
+                          className="absolute top-1.5 right-1.5 w-5 h-5 bg-white/95 border border-beige text-red-700 flex items-center justify-center hover:bg-red-50"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Step 2: Core Product Details (Occasion removed) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                 <div>
                   <label className="block font-ui uppercase text-muted mb-1">Product Name *</label>
@@ -608,32 +823,25 @@ export default function AdminDashboardPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-ui uppercase text-muted mb-1">Occasion</label>
-                  <input value={newProd.occasion} onChange={(e) => setNewProd({ ...newProd, occasion: e.target.value })} className="input-editorial" />
-                </div>
-                <div>
                   <label className="block font-ui uppercase text-muted mb-1">Status</label>
                   <select value={newProd.status} onChange={(e) => setNewProd({ ...newProd, status: e.target.value })} className="input-editorial">
                     <option value="published">Published (Live)</option>
                     <option value="draft">Draft</option>
                   </select>
                 </div>
-                <div>
-                  <label className="block font-ui uppercase text-muted mb-1">Photo (+ Auto AI Colour)</label>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={(e) => setNewProdFile(e.target.files?.[0] || null)}
-                    className="input-editorial py-1.5 text-[11px]"
-                  />
-                </div>
               </div>
 
+              {/* Step 3: Size, MRP, Selling Price & Quantity (Colour auto-fetched from image) */}
               <div className="border-t border-beige pt-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <p className="font-ui text-xs uppercase tracking-wider text-obsidian">
-                    Size &amp; Colour Variants (Assign Individual Price &amp; Quantity)
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-ui text-xs uppercase tracking-wider text-obsidian">
+                      2. Fill Size, MRP, Selling Price &amp; Quantity
+                    </p>
+                    <p className="text-[11px] text-muted">
+                      Colour is automatically fetched when you upload a photo above (you can also adjust if needed).
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={() =>
@@ -641,8 +849,8 @@ export default function AdminDashboardPage() {
                         ...draftVariants,
                         {
                           size: "XL",
-                          colour_name: draftVariants[0]?.colour_name || "Soft Lavender",
-                          colour_hex: draftVariants[0]?.colour_hex || "#C5B4D6",
+                          colour_name: detectedColour?.dominant_colour_name || draftVariants[0]?.colour_name || "",
+                          colour_hex: detectedColour?.dominant_hex || draftVariants[0]?.colour_hex || "#B89B5E",
                           mrp_inr: newProd.mrp_inr,
                           selling_inr: newProd.selling_inr,
                           cost_inr: newProd.cost_inr,
@@ -652,7 +860,7 @@ export default function AdminDashboardPage() {
                     }
                     className="inline-flex items-center gap-1 text-xs font-ui text-champagne hover:text-obsidian underline"
                   >
-                    <Plus className="w-3.5 h-3.5" /> Add Size/Colour Row
+                    <Plus className="w-3.5 h-3.5" /> Add Another Size Row
                   </button>
                 </div>
 
@@ -663,27 +871,27 @@ export default function AdminDashboardPage() {
                       className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 items-end bg-ivory/60 border border-beige p-2.5 text-xs"
                     >
                       <div>
-                        <label className="block text-[10px] uppercase text-muted mb-0.5">Size</label>
-                        <input required value={dv.size} onChange={(e) => { const n = [...draftVariants]; n[idx] = { ...dv, size: e.target.value }; setDraftVariants(n); }} className="input-editorial py-1.5" />
+                        <label className="block text-[10px] uppercase text-muted mb-0.5">Size *</label>
+                        <input required placeholder="S / M / L / XL" value={dv.size} onChange={(e) => { const n = [...draftVariants]; n[idx] = { ...dv, size: e.target.value }; setDraftVariants(n); }} className="input-editorial py-1.5" />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase text-muted mb-0.5">Auto Colour Name</label>
+                        <input placeholder="Auto from photo" value={dv.colour_name} onChange={(e) => { const n = [...draftVariants]; n[idx] = { ...dv, colour_name: e.target.value }; setDraftVariants(n); }} className="input-editorial py-1.5" />
                       </div>
                       <div>
                         <label className="block text-[10px] uppercase text-muted mb-0.5">Colour</label>
-                        <input required value={dv.colour_name} onChange={(e) => { const n = [...draftVariants]; n[idx] = { ...dv, colour_name: e.target.value }; setDraftVariants(n); }} className="input-editorial py-1.5" />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] uppercase text-muted mb-0.5">Swatch</label>
                         <input type="color" value={dv.colour_hex} onChange={(e) => { const n = [...draftVariants]; n[idx] = { ...dv, colour_hex: e.target.value }; setDraftVariants(n); }} className="w-full h-9 border border-beige bg-white p-0.5" />
                       </div>
                       <div>
-                        <label className="block text-[10px] uppercase text-muted mb-0.5">MRP (₹)</label>
+                        <label className="block text-[10px] uppercase text-muted mb-0.5">MRP (₹) *</label>
                         <input required type="number" step="0.01" value={dv.mrp_inr} onChange={(e) => { const n = [...draftVariants]; n[idx] = { ...dv, mrp_inr: e.target.value }; setDraftVariants(n); }} className="input-editorial py-1.5" />
                       </div>
                       <div>
-                        <label className="block text-[10px] uppercase text-muted mb-0.5">Selling (₹)</label>
+                        <label className="block text-[10px] uppercase text-muted mb-0.5">Selling (₹) *</label>
                         <input required type="number" step="0.01" value={dv.selling_inr} onChange={(e) => { const n = [...draftVariants]; n[idx] = { ...dv, selling_inr: e.target.value }; setDraftVariants(n); }} className="input-editorial py-1.5 font-semibold" />
                       </div>
                       <div>
-                        <label className="block text-[10px] uppercase text-muted mb-0.5">Qty</label>
+                        <label className="block text-[10px] uppercase text-muted mb-0.5">Quantity *</label>
                         <input required type="number" min="0" value={dv.stock} onChange={(e) => { const n = [...draftVariants]; n[idx] = { ...dv, stock: e.target.value }; setDraftVariants(n); }} className="input-editorial py-1.5" />
                       </div>
                       <button
@@ -776,14 +984,15 @@ export default function AdminDashboardPage() {
                                 {p.status === "published" ? "Unpublish" : "Publish"}
                               </button>
                               <label className="inline-flex items-center gap-1 underline cursor-pointer text-champagne">
-                                <Upload className="w-3 h-3" /> Photo
+                                <Upload className="w-3 h-3" /> Photos
                                 <input
                                   type="file"
+                                  multiple
                                   accept="image/jpeg,image/png,image/webp"
                                   className="hidden"
                                   onChange={(e) => {
-                                    const f = e.target.files?.[0];
-                                    if (f) handleUploadProductImage(p.id, f);
+                                    handleUploadProductImages(p.id, e.target.files);
+                                    e.target.value = "";
                                   }}
                                 />
                               </label>

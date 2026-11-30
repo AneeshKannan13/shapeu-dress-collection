@@ -208,25 +208,46 @@ export function AdminProductEditorModal({
     }
   };
 
-  const handleUploadImage = async (file: File) => {
+  const handleUploadImages = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
     setBusy(true);
     setStatusMsg(null);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("view_type", uploadViewType);
-      fd.append("is_primary", images.length === 0 ? "true" : "false");
-      fd.append("run_ai", "true");
-      const res = await apiFetch<any>(`/admin/products/${product.id}/images`, {
-        method: "POST",
-        body: fd,
-      });
-      setImages((prev) => [...prev, res.image]);
+      const files = Array.from(fileList);
+      let detectedName = "";
+      let detectedHex = "";
+      const uploaded: any[] = [];
+      for (let i = 0; i < files.length; i++) {
+        const fd = new FormData();
+        fd.append("file", files[i]);
+        fd.append("view_type", i === 0 ? uploadViewType : "detail");
+        fd.append("is_primary", images.length === 0 && i === 0 ? "true" : "false");
+        fd.append("run_ai", i === 0 ? "true" : "false");
+        const res = await apiFetch<any>(`/admin/products/${product.id}/images`, {
+          method: "POST",
+          body: fd,
+        });
+        uploaded.push(res.image);
+        if (res.ai_analysis?.dominant_colour_name) {
+          detectedName = res.ai_analysis.dominant_colour_name;
+          detectedHex = res.ai_analysis.dominant_hex || "";
+        }
+      }
+      setImages((prev) => [...prev, ...uploaded]);
+      if (detectedName) {
+        setNewVariant((prev) => ({
+          ...prev,
+          colour_name: detectedName,
+          colour_hex: detectedHex || prev.colour_hex,
+        }));
+      }
       showMsg(
         "ok",
-        `Image uploaded! AI detected: ${res.ai_analysis?.dominant_colour_name || "analysed"}.`
+        `Uploaded ${uploaded.length} photo${uploaded.length > 1 ? "s" : ""}!${
+          detectedName ? ` AI detected colour: ${detectedName} (${detectedHex}).` : ""
+        }`
       );
-      onUpdated("Product image uploaded.");
+      onUpdated("Product photos uploaded.");
     } catch (err: any) {
       showMsg("err", err.message || "Image upload failed.");
     } finally {
@@ -360,10 +381,6 @@ export function AdminProductEditorModal({
             <div>
               <label className="block font-ui uppercase text-muted mb-1">Neck Type</label>
               <input value={form.neck_type} onChange={(e) => setForm({ ...form, neck_type: e.target.value })} className="input-editorial" />
-            </div>
-            <div>
-              <label className="block font-ui uppercase text-muted mb-1">Occasion</label>
-              <input value={form.occasion} onChange={(e) => setForm({ ...form, occasion: e.target.value })} className="input-editorial" />
             </div>
             <div>
               <label className="block font-ui uppercase text-muted mb-1">Tax / GST (%)</label>
@@ -578,14 +595,14 @@ export function AdminProductEditorModal({
                 <option value="lifestyle">Lifestyle</option>
               </select>
               <label className="btn-primary py-2 px-4 text-[11px] cursor-pointer">
-                <Upload className="w-3.5 h-3.5" /> Upload Photo + AI
+                <Upload className="w-3.5 h-3.5" /> Upload Photos (Multiple) + AI
                 <input
                   type="file"
+                  multiple
                   accept="image/jpeg,image/png,image/webp"
                   className="hidden"
                   onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) handleUploadImage(f);
+                    handleUploadImages(e.target.files);
                     e.target.value = "";
                   }}
                 />

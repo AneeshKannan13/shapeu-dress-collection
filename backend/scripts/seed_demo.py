@@ -13,6 +13,7 @@ Usage:
 """
 import io
 import sys
+import uuid
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -34,6 +35,10 @@ from app.services.ai_client import process_product_image_ai
 from app.services.audit import ensure_default_roles
 
 settings = get_settings()
+
+
+def _det_id(kind: str, key: str) -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"shapeu:{kind}:{key}"))
 
 
 def _hex_to_rgb(hx: str):
@@ -145,6 +150,7 @@ def seed_demo():
         chart = db.query(SizeChart).filter(SizeChart.name == "SHAPE U Standard Women's Chart").first()
         if not chart:
             chart = SizeChart(
+                id=_det_id("size_chart", "standard"),
                 name="SHAPE U Standard Women's Chart",
                 unit="inches",
                 columns=["Size", "Bust", "Waist", "Hip", "Length"],
@@ -180,6 +186,7 @@ def seed_demo():
             img_url = f"{media_base}/demo/cat-{slug}.webp"
             if not cat:
                 cat = Category(
+                    id=_det_id("category", slug),
                     name=name,
                     name_ta=name_ta,
                     slug=slug,
@@ -208,6 +215,7 @@ def seed_demo():
             img_url = f"{media_base}/demo/col-{slug}.webp"
             if not col:
                 col = Collection(
+                    id=_det_id("collection", slug),
                     name=name,
                     name_ta=name_ta,
                     slug=slug,
@@ -519,6 +527,7 @@ def seed_demo():
                 continue
 
             prod = Product(
+                id=_det_id("product", spec["sku"]),
                 name=spec["name"],
                 name_ta=spec["name_ta"],
                 slug=spec["slug"],
@@ -553,6 +562,7 @@ def seed_demo():
             for v_sku, v_size, v_col, v_hex, v_mrp, v_sell, v_stock in spec["variants"]:
                 db.add(
                     ProductVariant(
+                        id=_det_id("variant", v_sku),
                         product_id=prod.id,
                         sku=v_sku,
                         size=v_size,
@@ -581,6 +591,7 @@ def seed_demo():
 
             db.add(
                 ProductImage(
+                    id=_det_id("image", f"{spec['slug']}-front"),
                     product_id=prod.id,
                     url=front_url,
                     storage_key=f"demo/{spec['slug']}-front.webp",
@@ -594,6 +605,7 @@ def seed_demo():
             )
             db.add(
                 ProductImage(
+                    id=_det_id("image", f"{spec['slug']}-back"),
                     product_id=prod.id,
                     url=back_url,
                     storage_key=f"demo/{spec['slug']}-back.webp",

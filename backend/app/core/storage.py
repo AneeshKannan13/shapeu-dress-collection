@@ -9,7 +9,7 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
-ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
+ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP", "MPO"}
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".webm"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_VIDEO_BYTES = 50 * 1024 * 1024  # 50 MB
@@ -43,9 +43,10 @@ async def save_validated_image(file: UploadFile, folder: str = "products") -> Tu
             raise HTTPException(status_code=400, detail=f"Unsupported image format: {fmt}. Use JPEG, PNG or WebP.")
         if img.mode not in ("RGB", "RGBA"):
             img = img.convert("RGB")
+        img.thumbnail((2000, 2000))
         width, height = img.size
-        if width < 64 or height < 64 or width > 8000 or height > 8000:
-            raise HTTPException(status_code=400, detail="Image dimensions out of allowed range (64px - 8000px).")
+        if width < 32 or height < 32:
+            raise HTTPException(status_code=400, detail="Image dimensions too small (min 32px).")
 
         # Re-encode cleanly to strip EXIF and optimize for web delivery
         out = io.BytesIO()

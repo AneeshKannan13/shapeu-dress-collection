@@ -3,7 +3,6 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Shield } from "lucide-react";
 import { apiFetch, formatINR, setStoredTokens } from "@/lib/api";
 import { useStore } from "@/context/StoreContext";
 
@@ -64,9 +63,12 @@ function AccountContent() {
     setAuthBusy(true);
     try {
       if (authMode === "login") {
+        const submittedEmail = email.trim();
+        const submittedPassword = password;
+        setPassword("");
         const res = await apiFetch<any>("/auth/login", {
           method: "POST",
-          body: JSON.stringify({ email: email.trim(), password }),
+          body: JSON.stringify({ email: submittedEmail, password: submittedPassword }),
         });
         setStoredTokens(res.access_token, res.refresh_token);
         const me = await refreshUser();
@@ -244,34 +246,8 @@ function AccountContent() {
 
   if (user.is_admin) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-20 text-center space-y-5">
-        <div className="bg-obsidian text-ivory border border-champagne/50 p-8 space-y-4">
-          <p className="font-ui text-[10px] uppercase tracking-[0.24em] text-champagne flex items-center justify-center gap-2">
-            <Shield className="w-4 h-4" /> Administrator Session Active
-          </p>
-          <h1 className="font-display text-3xl text-ivory">
-            Opening SHAPE U Admin Dashboard...
-          </h1>
-          <p className="text-xs text-beige/80">
-            Signed in as {user.email}. Redirecting you to the separate management workspace for
-            products, pricing, cloth style availability, inventory, and orders.
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            <Link
-              href="/admin/dashboard"
-              className="bg-champagne text-obsidian font-ui text-xs uppercase tracking-[0.18em] px-6 py-3 hover:bg-ivory transition-colors"
-            >
-              Open Admin Dashboard →
-            </Link>
-            <button
-              type="button"
-              onClick={logout}
-              className="border border-champagne/40 text-ivory font-ui text-xs uppercase tracking-[0.16em] px-5 py-3 hover:border-champagne"
-            >
-              Sign Out
-            </button>
-          </div>
-        </div>
+      <div className="min-h-[50vh] flex items-center justify-center px-4 text-sm font-ui text-muted">
+        Opening SHAPE U Admin Dashboard...
       </div>
     );
   }
