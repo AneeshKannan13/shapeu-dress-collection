@@ -35,7 +35,8 @@ body {
   background-size: 16px 16px;
 }
 
-body.lang-ta {
+body.lang-ta,
+.font-tamil {
   font-family: var(--font-noto-tamil), var(--font-dm-sans), sans-serif;
 }
 

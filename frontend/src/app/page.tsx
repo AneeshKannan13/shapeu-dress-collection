@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { useStore } from "@/context/StoreContext";
 import { EditorialHero } from "@/components/EditorialHero";
 import { ProductCard } from "@/components/ProductCard";
+import { COLOUR_DEMO_LOOKS } from "@/lib/colourTamil";
 
 export default function HomePage() {
   const { lang, t } = useStore();
@@ -156,40 +157,49 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Curated Tactile Colour Harmony Swatch Composition */}
+            {/* Visual Editorial Demo Outfit Guide (Tamil + Visual Reference) */}
             <div className="lg:col-span-6">
-              <div className="border border-champagne/40 p-6 bg-[#1B1A18] space-y-5">
-                <p className="font-ui text-[10px] uppercase tracking-[0.22em] text-champagne">
-                  Explainable Garment &amp; Undertone Harmony
-                </p>
-                <div className="grid grid-cols-4 gap-3">
-                  {[
-                    { name: "Soft Lavender", hex: "#C5B4D6" },
-                    { name: "Dusty Rose", hex: "#C69B98" },
-                    { name: "Emerald", hex: "#1B6B4F" },
-                    { name: "Terracotta", hex: "#B85D43" },
-                    { name: "Champagne", hex: "#B89B5E" },
-                    { name: "Burgundy", hex: "#561D2A" },
-                    { name: "Midnight", hex: "#1B2541" },
-                    { name: "Warm Ivory", hex: "#FAF7F0" },
-                  ].map((s) => (
+              <div className="border border-champagne/40 p-5 sm:p-6 bg-[#1B1A18] space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-tamil text-xs text-champagne font-medium">
+                    உதாரண உடை படங்கள் · Visual Undertone Guide
+                  </p>
+                  <span className="font-ui text-[10px] uppercase tracking-wider text-beige/60">
+                    CIELAB AI
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {COLOUR_DEMO_LOOKS.map((look) => (
                     <Link
-                      key={s.name}
-                      href={`/shop?colour=${encodeURIComponent(s.name)}`}
+                      key={look.id}
+                      href="/colour-studio"
                       className="group space-y-2"
                     >
-                      <div
-                        className="aspect-square border border-ivory/20 transition-transform duration-300 group-hover:-translate-y-1"
-                        style={{ backgroundColor: s.hex }}
-                      />
-                      <p className="text-[10px] font-ui uppercase tracking-wider text-beige/80 truncate">
-                        {s.name}
-                      </p>
+                      <div className="relative aspect-[3/4] overflow-hidden border border-ivory/20 bg-obsidian">
+                        <img
+                          src={look.image}
+                          alt={look.outfitTitleTa}
+                          loading="lazy"
+                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        />
+                        <span
+                          className="absolute bottom-1.5 right-1.5 w-4 h-4 border border-ivory/70"
+                          style={{ backgroundColor: look.swatchHex }}
+                        />
+                      </div>
+                      <div className="font-tamil">
+                        <p className="text-[11px] font-medium text-ivory truncate">
+                          {look.colourTa}
+                        </p>
+                        <p className="text-[10px] text-beige/70 truncate">
+                          {look.undertoneBadgeTa}
+                        </p>
+                      </div>
                     </Link>
                   ))}
                 </div>
-                <p className="text-xs text-beige/70 border-t border-champagne/25 pt-4">
-                  Every garment is analysed via computer vision in CIELAB colour space for transparent contrast and undertone styling suggestions—never beauty scores.
+                <p className="font-tamil text-xs text-beige/80 border-t border-champagne/25 pt-3.5 leading-relaxed">
+                  உங்கள் சரும நிறம் மற்றும் அண்டர்டோனுக்குப் பொருந்தும் ஆடை நிறங்களையும் நகைகளையும் தமிழ் வழிகாட்டுதலுடன் உதாரணப் படங்கள் மூலம் எளிதில் அறிந்து கொள்ளலாம்.
                 </p>
               </div>
             </div>

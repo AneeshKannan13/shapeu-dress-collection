@@ -1015,6 +1015,97 @@ def admin_inventory_history(_u: User = Depends(require_permission("inventory:rea
     ]
 
 
+@router.get("/availability-by-style")
+def admin_availability_by_style(
+    _u: User = Depends(require_permission("inventory:read")),
+    db: Session = Depends(get_db),
+):
+    """Cloth style (category)-wise stock and size availability summary for the Admin Dashboard."""
+    categories = db.query(Category).order_by(Category.display_order.asc(), Category.name.asc()).all()
+    products = (
+        db.query(Product)
+        .options(joinedload(Product.category), joinedload(Product.variants), joinedload(Product.images))
+        .order_by(Product.created_at.desc())
+        .all()
+    )
+
+    groups: Dict[str, Dict[str, Any]] = {}
+    for c in categories:
+        groups[c.id] = {
+            "category_id": c.id,
+            "style_name": c.name,
+            "style_name_ta": c.name_ta,
+            "slug": c.slug,
+            "product_count": 0,
+            "published_count": 0,
+            "total_stock": 0,
+            "total_reserved": 0,
+            "total_available": 0,
+            "low_stock_variants": 0,
+            "out_of_stock_variants": 0,
+            "size_breakdown": {},
+            "items": [],
+        }
+
+    uncat_key = "__uncategorized__"
+    for p in products:
+        key = p.category_id if (p.category_id and p.category_id in groups) else uncat_key
+        if key == uncat_key and uncat_key not in groups:
+            groups[uncat_key] = {
+                "category_id": None,
+                "style_name": "Other Styles",
+                "style_name_ta": "மற்ற ஆடை வகைகள்",
+                "slug": "other",
+                "product_count": 0,
+                "published_count": 0,
+                "total_stock": 0,
+                "total_reserved": 0,
+                "total_available": 0,
+                "low_stock_variants": 0,
+                "out_of_stock_variants": 0,
+                "size_breakdown": {},
+                "items": [],
+            }
+        g = groups[key]
+        g["product_count"] += 1
+        if p.status == "published":
+            g["published_count"] += 1
+        primary_img = p.images[0].url if p.images else None
+        for v in p.variants or []:
+            avail = v.available_stock if v.is_available else 0
+            g["total_stock"] += v.stock_quantity or 0
+            g["total_reserved"] += v.reserved_quantity or 0
+            g["total_available"] += avail
+            if avail <= 0 or not v.is_available:
+                g["out_of_stock_variants"] += 1
+            elif avail <= v.low_stock_threshold:
+                g["low_stock_variants"] += 1
+            g["size_breakdown"][v.size] = g["size_breakdown"].get(v.size, 0) + avail
+            g["items"].append(
+                {
+                    "product_id": p.id,
+                    "product_name": p.name,
+                    "product_status": p.status,
+                    "image_url": primary_img,
+                    "fabric": p.fabric,
+                    "fit": p.fit,
+                    "variant_id": v.id,
+                    "sku": v.sku,
+                    "size": v.size,
+                    "colour_name": v.colour_name,
+                    "colour_hex": v.colour_hex or "#B89B5E",
+                    "selling_price_paise": v.selling_price_paise,
+                    "stock_quantity": v.stock_quantity,
+                    "reserved_quantity": v.reserved_quantity,
+                    "available_stock": avail,
+                    "low_stock_threshold": v.low_stock_threshold,
+                    "is_available": v.is_available,
+                }
+            )
+
+    return list(groups.values())
+
+
 # ---------------------------------------------------------------------------
 # Order Management
 # ---------------------------------------------------------------------------
@@ -1048,6 +1139,8 @@ def admin_list_orders(
             "customer_phone": o.customer_phone,
             "guest_email": o.guest_email,
             "shipping_address": o.shipping_address,
+            "delivery_instructions": o.delivery_instructions,
+            "coupon_code": o.coupon_code,
             "status": o.status,
             "payment_method": o.payment_method,
             "payment_status": o.payment_status,
