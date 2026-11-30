@@ -51,7 +51,7 @@ export function QuickViewDrawer() {
         }),
       });
       triggerFlyToBag(
-        product.primary_image || "/brand/shapeu-logo.svg",
+        product.primary_image || "/brand/shapeu-logo.webp",
         imgRef.current?.getBoundingClientRect()
       );
       trackAnalyticsEvent("add_to_bag", { product_id: product.id });
@@ -106,7 +106,7 @@ export function QuickViewDrawer() {
                   <div className="aspect-[3/4] bg-white border border-beige overflow-hidden">
                     <img
                       ref={imgRef}
-                      src={product.primary_image || "/brand/shapeu-logo.svg"}
+                      src={product.primary_image || "/brand/shapeu-logo.webp"}
                       alt={product.name}
                       className="w-full h-full object-cover"
                     />

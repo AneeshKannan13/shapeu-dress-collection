@@ -73,7 +73,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     tagline: "Elegance in Every Outfit",
     secondary_tagline: "Your Style. Your Statement.",
     developed_by: "SAGBAG INFOTECH",
-    logo_url: "/brand/shapeu-logo.svg",
+    logo_url: "/brand/shapeu-logo.webp",
     instagram_url: "https://www.instagram.com/the_shapeu/",
     whatsapp_number: "+917708970473",
   });

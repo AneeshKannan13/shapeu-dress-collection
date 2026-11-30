@@ -84,7 +84,7 @@ export default function ProductDetailPage() {
 
   const canBuy = Boolean(selectedVariant && selectedVariant.is_available && selectedVariant.available_stock > 0);
   const images = product.images || [];
-  const activeImage = images[activeImgIdx]?.url || product.primary_image || "/brand/shapeu-logo.svg";
+  const activeImage = images[activeImgIdx]?.url || product.primary_image || "/brand/shapeu-logo.webp";
   const displayName = lang === "ta" && product.name_ta ? product.name_ta : product.name;
   const isWishlisted = wishlistIds.includes(product.id);
 
@@ -641,13 +641,48 @@ export default function ProductDetailPage() {
       {product.related_products?.length > 0 && (
         <section className="border-t border-champagne/30 pt-12 space-y-6">
           <h2 className="font-display text-3xl text-obsidian">You May Also Appreciate</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
             {product.related_products.map((rp: any) => (
               <ProductCard key={rp.id} product={rp} />
             ))}
           </div>
         </section>
       )}
+
+      {/* Mobile Sticky Quick Purchase Bar (sits cleanly above bottom nav on small screens) */}
+      <div className="lg:hidden fixed bottom-[57px] inset-x-0 z-30 bg-ivory/95 backdrop-blur-md border-t border-champagne/50 px-3 py-2.5 flex items-center gap-2.5 shadow-[0_-4px_14px_rgba(20,20,20,0.08)]">
+        <div className="min-w-0">
+          <p className="text-[10px] font-ui uppercase text-muted truncate">
+            {selectedVariant?.colour_name} / {selectedVariant?.size}
+          </p>
+          <p className="font-ui text-sm font-semibold text-obsidian">
+            {formatINR(selectedVariant?.selling_price_paise ?? product.selling_price_paise)}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={!canBuy || submitting}
+          onClick={() => handleAddToBag(false)}
+          className="btn-primary flex-1 py-2.5 px-3 text-[11px]"
+        >
+          {submitting ? "Adding..." : canBuy ? t("add_to_bag") : t("out_of_stock")}
+        </button>
+        <a
+          href={whatsappHref}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Order via WhatsApp"
+          onClick={() =>
+            trackAnalyticsEvent("whatsapp_click", {
+              product_id: product.id,
+              metadata: { sku: selectedVariant?.sku, quantity },
+            })
+          }
+          className="w-11 h-10 border border-obsidian bg-white flex items-center justify-center text-obsidian shrink-0"
+        >
+          <MessageCircle className="w-4 h-4" />
+        </a>
+      </div>
 
       {/* Size Chart Modal */}
       {sizeChartOpen && product.size_chart && (

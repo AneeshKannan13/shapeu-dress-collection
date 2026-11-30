@@ -40,16 +40,16 @@ export default function HomePage() {
       <EditorialHero slides={heroSlides} />
 
       {/* 2. Shop by Category */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 mb-7 sm:mb-10">
           <div>
-            <p className="font-ui text-[11px] uppercase tracking-[0.22em] text-champagne">
+            <p className="font-ui text-[10px] sm:text-[11px] uppercase tracking-[0.22em] text-champagne">
               Curated Wardrobe
             </p>
-            <h2 className="font-display text-4xl sm:text-5xl text-obsidian mt-1">
+            <h2 className="font-display text-3xl sm:text-5xl text-obsidian mt-1">
               {t("section_categories")}
             </h2>
-            <p className="text-sm text-muted mt-2">{t("section_categories_sub")}</p>
+            <p className="text-xs sm:text-sm text-muted mt-1.5">{t("section_categories_sub")}</p>
           </div>
           <Link
             href="/shop"
@@ -60,39 +60,39 @@ export default function HomePage() {
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-5">
             {[1, 2, 3, 4].map((n) => (
               <div key={n} className="aspect-[3/4] bg-beige/40 animate-pulse" />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
             {categories.map((cat: any, idx: number) => (
               <Link
                 key={cat.id}
                 href={`/shop?category=${cat.slug}`}
                 className={`group relative overflow-hidden border border-beige bg-white ${
-                  idx === 0 ? "md:col-span-2 md:row-span-1" : ""
+                  idx === 0 ? "col-span-2 md:col-span-2 md:row-span-1" : ""
                 }`}
               >
-                <div className={`overflow-hidden bg-ivory ${idx === 0 ? "aspect-[4/3] md:aspect-[16/10]" : "aspect-[3/4]"}`}>
+                <div className={`overflow-hidden bg-ivory ${idx === 0 ? "aspect-[16/10]" : "aspect-[3/4]"}`}>
                   <img
-                    src={cat.image_url || "/brand/shapeu-logo.svg"}
+                    src={cat.image_url || "/brand/shapeu-logo.webp"}
                     alt={cat.name}
                     loading="lazy"
                     className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                   />
                 </div>
-                <div className="p-4 border-t border-champagne/25 flex items-center justify-between">
-                  <div>
-                    <h3 className="font-display text-2xl text-obsidian group-hover:text-champagne transition-colors">
+                <div className="p-3 sm:p-4 border-t border-champagne/25 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="font-display text-lg sm:text-2xl text-obsidian group-hover:text-champagne transition-colors truncate">
                       {lang === "ta" && cat.name_ta ? cat.name_ta : cat.name}
                     </h3>
                     {cat.description && (
-                      <p className="text-xs text-muted line-clamp-1 mt-0.5">{cat.description}</p>
+                      <p className="hidden sm:block text-xs text-muted line-clamp-1 mt-0.5">{cat.description}</p>
                     )}
                   </div>
-                  <ArrowRight className="w-4 h-4 text-champagne shrink-0" />
+                  <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-champagne shrink-0" />
                 </div>
               </Link>
             ))}
@@ -104,17 +104,17 @@ export default function HomePage() {
         <div className="editorial-divider" />
       </div>
 
-      {/* 3. New Arrivals */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+      {/* 3. New Arrivals (2-column boutique mobile grid) */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 mb-7 sm:mb-10">
           <div>
-            <p className="font-ui text-[11px] uppercase tracking-[0.22em] text-champagne">
+            <p className="font-ui text-[10px] sm:text-[11px] uppercase tracking-[0.22em] text-champagne">
               Latest Editions
             </p>
-            <h2 className="font-display text-4xl sm:text-5xl text-obsidian mt-1">
+            <h2 className="font-display text-3xl sm:text-5xl text-obsidian mt-1">
               {t("section_new_arrivals")}
             </h2>
-            <p className="text-sm text-muted mt-2">{t("section_new_arrivals_sub")}</p>
+            <p className="text-xs sm:text-sm text-muted mt-1.5">{t("section_new_arrivals_sub")}</p>
           </div>
           <Link
             href="/shop?new_arrivals=true"
@@ -124,7 +124,7 @@ export default function HomePage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
           {newArrivals.map((prod: any) => (
             <ProductCard key={prod.id} product={prod} />
           ))}
@@ -220,7 +220,7 @@ export default function HomePage() {
               >
                 <div className="aspect-[4/5] overflow-hidden bg-ivory">
                   <img
-                    src={col.banner_image_url || "/brand/shapeu-logo.svg"}
+                    src={col.banner_image_url || "/brand/shapeu-logo.webp"}
                     alt={col.name}
                     loading="lazy"
                     className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
@@ -254,18 +254,18 @@ export default function HomePage() {
               </h2>
               <p className="text-sm text-muted mt-2">{t("section_shop_colour_sub")}</p>
             </div>
-            <div className="flex flex-wrap gap-4">
+            <div className="flex overflow-x-auto sm:flex-wrap gap-2.5 sm:gap-4 pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 no-scrollbar">
               {swatches.map((sw: any) => (
                 <Link
                   key={sw.name}
                   href={`/shop?colour=${encodeURIComponent(sw.name)}`}
-                  className="group flex items-center gap-3 bg-white border border-beige px-4 py-2.5 hover:border-obsidian transition-colors"
+                  className="group shrink-0 flex items-center gap-2.5 sm:gap-3 bg-white border border-beige px-3.5 sm:px-4 py-2.5 hover:border-obsidian transition-colors"
                 >
                   <span
                     className="w-5 h-5 border border-obsidian/20 shrink-0"
                     style={{ backgroundColor: sw.hex }}
                   />
-                  <span className="font-ui text-xs uppercase tracking-[0.12em] text-ink group-hover:text-obsidian">
+                  <span className="font-ui text-xs uppercase tracking-[0.12em] text-ink group-hover:text-obsidian whitespace-nowrap">
                     {sw.name}
                   </span>
                 </Link>
@@ -306,7 +306,7 @@ export default function HomePage() {
               className="group relative aspect-[3/4] overflow-hidden border border-beige bg-white"
             >
               <img
-                src={item.image_url || "/brand/shapeu-logo.svg"}
+                src={item.image_url || "/brand/shapeu-logo.webp"}
                 alt={item.title || "SHAPE U Instagram Look"}
                 loading="lazy"
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"

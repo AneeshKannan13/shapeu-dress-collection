@@ -377,13 +377,13 @@ function ShopCatalogueContent() {
 
         <div className="lg:col-span-9">
           {loading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
               {[1, 2, 3, 4, 5, 6].map((n) => (
                 <div key={n} className="aspect-[3/4] bg-beige/40 animate-pulse" />
               ))}
             </div>
           ) : products.length === 0 ? (
-            <div className="bg-white border border-beige p-12 text-center space-y-4">
+            <div className="bg-white border border-beige p-8 sm:p-12 text-center space-y-4">
               <p className="font-display text-3xl text-obsidian">No garments match these filters</p>
               <p className="text-sm text-muted">
                 Adjust or clear your selections to explore the full SHAPE U collection.
@@ -397,8 +397,8 @@ function ShopCatalogueContent() {
               <div
                 className={
                   viewMode === "grid"
-                    ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6"
-                    : "flex flex-col gap-5"
+                    ? "grid grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-6"
+                    : "flex flex-col gap-4 sm:gap-5"
                 }
               >
                 {products.map((p) => (

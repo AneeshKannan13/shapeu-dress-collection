@@ -33,7 +33,6 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Admin portal uses its own dedicated layout chrome
   if (pathname?.startsWith("/admin")) {
     return <>{children}</>;
   }
@@ -53,6 +52,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
 
   const activeAnnouncement = announcements?.[0];
   const whatsappClean = String(settings.whatsapp_number || "+917708970473").replace(/[^\d]/g, "");
+  const logoSrc = settings.logo_url || "/brand/shapeu-logo.webp";
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,8 +70,8 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
     <>
       {/* Announcement Bar */}
       {activeAnnouncement && (
-        <div className="bg-obsidian text-ivory border-b border-champagne/30 text-[11px] tracking-[0.14em] uppercase font-ui">
-          <div className="max-w-7xl mx-auto px-4 py-2 text-center">
+        <div className="bg-obsidian text-ivory border-b border-champagne/30 text-[10px] sm:text-[11px] tracking-[0.12em] sm:tracking-[0.14em] uppercase font-ui">
+          <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2 text-center leading-snug">
             {activeAnnouncement.link_url ? (
               <Link href={activeAnnouncement.link_url} className="hover:text-champagne transition-colors">
                 {lang === "ta" && activeAnnouncement.title_ta
@@ -89,25 +89,25 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Primary Header */}
+      {/* Primary Header (Balanced 3-column layout for dead-center official logo on mobile & desktop) */}
       <header className="sticky top-0 z-40 bg-ivory/95 backdrop-blur-sm border-b border-champagne/30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-20">
-            {/* Mobile Menu Trigger + Language */}
-            <div className="flex items-center gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center h-[72px] sm:h-[88px] gap-2">
+            {/* Left: Mobile Menu Trigger + Language Switcher */}
+            <div className="flex items-center gap-1.5 sm:gap-3 justify-self-start">
               <button
                 type="button"
                 aria-label="Open menu"
                 onClick={() => setMobileMenuOpen(true)}
-                className="xl:hidden p-1.5 text-obsidian hover:text-champagne transition-colors"
+                className="xl:hidden w-10 h-10 -ml-2 flex items-center justify-center text-obsidian hover:text-champagne transition-colors"
               >
                 <Menu className="w-5 h-5" />
               </button>
-              <div className="flex items-center border border-champagne/40 text-[11px] font-ui tracking-wider">
+              <div className="flex items-center border border-champagne/40 text-[10px] sm:text-[11px] font-ui tracking-wider">
                 <button
                   type="button"
                   onClick={() => setLang("en")}
-                  className={`px-2 py-1 transition-colors ${
+                  className={`px-2 py-1 min-h-[28px] transition-colors ${
                     lang === "en" ? "bg-obsidian text-ivory" : "text-muted hover:text-obsidian"
                   }`}
                 >
@@ -116,7 +116,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={() => setLang("ta")}
-                  className={`px-2 py-1 transition-colors ${
+                  className={`px-2 py-1 min-h-[28px] transition-colors ${
                     lang === "ta" ? "bg-obsidian text-ivory" : "text-muted hover:text-obsidian"
                   }`}
                 >
@@ -125,33 +125,37 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
 
-            {/* Supplied SHAPE U Brand Identity Logo Slot */}
-            <Link href="/" className="flex items-center justify-center" aria-label="SHAPE U Home">
+            {/* Center: Official Supplied SHAPE U Brand Identity Logo */}
+            <Link
+              href="/"
+              className="flex items-center justify-center py-1.5"
+              aria-label="SHAPE U – Dress Collection Home"
+            >
               <img
-                src={settings.logo_url || "/brand/shapeu-logo.svg"}
+                src={logoSrc}
                 alt="SHAPE U – Dress Collection"
-                className="h-12 w-auto object-contain"
+                className="h-[54px] sm:h-[68px] w-auto object-contain select-none"
               />
             </Link>
 
-            {/* Right Utility Icons (No Admin Login link here per spec) */}
-            <div className="flex items-center gap-4 sm:gap-5">
+            {/* Right: Utility Icons (No Admin Login link in customer navigation) */}
+            <div className="flex items-center gap-1 sm:gap-4 justify-self-end">
               <button
                 type="button"
                 aria-label="Search products"
                 onClick={() => setSearchOpen((s) => !s)}
-                className="text-obsidian hover:text-champagne transition-colors"
+                className="w-10 h-10 flex items-center justify-center text-obsidian hover:text-champagne transition-colors"
               >
-                <Search className="w-[18px] h-[18px]" />
+                <Search className="w-[19px] h-[19px]" />
               </button>
               <Link
                 href="/account?tab=wishlist"
                 aria-label="Wishlist"
-                className="relative hidden sm:inline-flex text-obsidian hover:text-champagne transition-colors"
+                className="relative hidden sm:inline-flex w-9 h-9 items-center justify-center text-obsidian hover:text-champagne transition-colors"
               >
                 <Heart className="w-[18px] h-[18px]" />
                 {wishlistIds.length > 0 && (
-                  <span className="absolute -top-2 -right-2 bg-dustyrose text-obsidian text-[10px] font-ui w-4 h-4 flex items-center justify-center">
+                  <span className="absolute top-0.5 right-0 bg-dustyrose text-obsidian text-[10px] font-ui w-4 h-4 flex items-center justify-center">
                     {wishlistIds.length}
                   </span>
                 )}
@@ -159,7 +163,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
               <Link
                 href="/account"
                 aria-label="Customer Account"
-                className="hidden sm:inline-flex text-obsidian hover:text-champagne transition-colors"
+                className="hidden sm:inline-flex w-9 h-9 items-center justify-center text-obsidian hover:text-champagne transition-colors"
               >
                 <User className="w-[18px] h-[18px]" />
               </Link>
@@ -167,11 +171,11 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
                 href="/bag"
                 id="header-bag-target"
                 aria-label="Shopping Bag"
-                className="relative inline-flex text-obsidian hover:text-champagne transition-colors"
+                className="relative inline-flex w-10 h-10 -mr-1.5 sm:mr-0 items-center justify-center text-obsidian hover:text-champagne transition-colors"
               >
-                <ShoppingBag className="w-[18px] h-[18px]" />
+                <ShoppingBag className="w-[19px] h-[19px]" />
                 {(cart?.item_count || 0) > 0 && (
-                  <span className="absolute -top-2 -right-2 bg-obsidian text-ivory text-[10px] font-ui w-4 h-4 flex items-center justify-center">
+                  <span className="absolute top-1 right-1 bg-obsidian text-ivory text-[10px] font-ui min-w-[16px] h-4 px-1 flex items-center justify-center">
                     {cart?.item_count}
                   </span>
                 )}
@@ -214,24 +218,24 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
             >
               <form
                 onSubmit={handleSearchSubmit}
-                className="max-w-3xl mx-auto px-4 py-4 flex items-center gap-3"
+                className="max-w-3xl mx-auto px-3 sm:px-4 py-3 sm:py-4 flex items-center gap-2 sm:gap-3"
               >
                 <input
                   type="search"
                   value={searchText}
                   onChange={(e) => setSearchText(e.target.value)}
-                  placeholder="Search kurtis, maxis, fabrics, colours or SKU..."
-                  className="input-editorial"
+                  placeholder="Search kurtis, maxis, fabrics, colours..."
+                  className="input-editorial text-sm"
                   autoFocus
                 />
-                <button type="submit" className="btn-primary py-2.5 px-6 shrink-0">
+                <button type="submit" className="btn-primary py-2.5 px-4 sm:px-6 shrink-0">
                   Search
                 </button>
                 <button
                   type="button"
                   onClick={() => setSearchOpen(false)}
                   aria-label="Close search"
-                  className="p-2 text-muted hover:text-obsidian"
+                  className="w-10 h-10 flex items-center justify-center text-muted hover:text-obsidian shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -241,14 +245,14 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
         </AnimatePresence>
       </header>
 
-      {/* Mobile Full-Height Drawer */}
+      {/* Mobile Full-Height Navigation Drawer */}
       <AnimatePresence>
         {mobileMenuOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-obsidian/45 xl:hidden"
+            className="fixed inset-0 z-50 bg-obsidian/50 xl:hidden"
             onClick={() => setMobileMenuOpen(false)}
           >
             <motion.aside
@@ -257,33 +261,38 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
               exit={{ x: "-100%" }}
               transition={{ duration: 0.25 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-80 max-w-[85vw] h-full bg-ivory border-r border-champagne/40 p-6 flex flex-col justify-between overflow-y-auto"
+              className="w-[82vw] max-w-[320px] h-full bg-ivory border-r border-champagne/40 p-5 flex flex-col justify-between overflow-y-auto"
             >
               <div>
                 <div className="flex items-center justify-between pb-4 border-b border-champagne/30">
-                  <span className="font-display text-xl tracking-[0.2em]">SHAPE U</span>
+                  <img
+                    src={logoSrc}
+                    alt="SHAPE U – Dress Collection"
+                    className="h-14 w-auto object-contain"
+                  />
                   <button
                     type="button"
                     aria-label="Close navigation menu"
                     onClick={() => setMobileMenuOpen(false)}
+                    className="w-10 h-10 flex items-center justify-center text-obsidian"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
-                <nav className="mt-6 flex flex-col gap-4">
+                <nav className="mt-4 flex flex-col">
                   {navLinks.map((item) => (
                     <Link
                       key={item.href}
                       href={item.href}
                       onClick={() => setMobileMenuOpen(false)}
-                      className="font-ui text-xs uppercase tracking-[0.16em] text-ink hover:text-champagne py-1 border-b border-beige/60"
+                      className="font-ui text-xs uppercase tracking-[0.16em] text-ink hover:text-champagne py-3.5 border-b border-beige/60"
                     >
                       {item.label}
                     </Link>
                   ))}
                 </nav>
               </div>
-              <div className="pt-6 text-xs text-muted space-y-1">
+              <div className="pt-6 text-xs text-muted space-y-1.5">
                 <p className="font-editorial italic text-ink">{t("tagline")}</p>
                 <p>WhatsApp: {settings.whatsapp_number || "+91 7708970473"}</p>
               </div>
@@ -296,18 +305,22 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
       <main className="flex-1 pb-20 xl:pb-0">{children}</main>
 
       {/* Footer */}
-      <footer className="bg-obsidian text-ivory border-t border-champagne/40 mt-20 pb-20 xl:pb-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
+      <footer className="bg-obsidian text-ivory border-t border-champagne/40 mt-14 sm:mt-20 pb-20 xl:pb-0">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 sm:gap-10">
             <div className="space-y-4">
-              <p className="font-display text-3xl tracking-[0.24em] text-ivory">SHAPE U</p>
-              <p className="text-[11px] font-ui uppercase tracking-[0.22em] text-champagne">
-                Dress Collection
-              </p>
-              <p className="text-sm text-beige/80 leading-relaxed">
+              {/* Warm Ivory Crest Plaque preserves exact official black & gold logo contrast on Obsidian */}
+              <div className="inline-block bg-ivory px-4 py-3 border border-champagne/60">
+                <img
+                  src={logoSrc}
+                  alt="SHAPE U – Dress Collection"
+                  className="h-16 sm:h-20 w-auto object-contain"
+                />
+              </div>
+              <p className="text-sm text-beige/85 leading-relaxed">
                 {t("tagline")} — {t("secondary_tagline")}
               </p>
-              <p className="text-xs text-muted">
+              <p className="text-xs text-muted leading-relaxed">
                 {settings.about_text}
               </p>
             </div>
@@ -371,7 +384,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <div className="mt-14 pt-8 border-t border-champagne/25 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-beige/70">
+          <div className="mt-10 sm:mt-14 pt-6 sm:pt-8 border-t border-champagne/25 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-beige/70 text-center sm:text-left">
             <p>&copy; {new Date().getFullYear()} SHAPE U – Dress Collection. All rights reserved.</p>
             <p className="font-ui tracking-[0.14em] uppercase text-champagne">
               {t("developed_by")}
@@ -383,7 +396,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
       {/* Mobile Bottom Navigation (Home, Shop, Colour Studio, Wishlist, Account) */}
       <nav
         aria-label="Mobile Navigation"
-        className="xl:hidden fixed bottom-0 inset-x-0 z-40 bg-ivory/98 border-t border-champagne/40 grid grid-cols-5 py-2"
+        className="xl:hidden fixed bottom-0 inset-x-0 z-40 bg-ivory/95 backdrop-blur-md border-t border-champagne/40 grid grid-cols-5 safe-pb shadow-[0_-4px_18px_rgba(20,20,20,0.06)]"
       >
         {[
           { href: "/", icon: Home, label: t("nav_home") },
@@ -393,17 +406,23 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
           { href: "/account", icon: User, label: t("nav_account") },
         ].map((tab) => {
           const Icon = tab.icon;
-          const isActive = pathname === tab.href;
+          const isActive =
+            tab.href === "/"
+              ? pathname === "/"
+              : pathname?.startsWith(tab.href.split("?")[0]);
           return (
             <Link
               key={tab.href}
               href={tab.href}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-ui tracking-wider ${
-                isActive ? "text-champagne" : "text-ink"
+              className={`relative flex flex-col items-center justify-center gap-1 py-2.5 min-h-[56px] text-[10px] font-ui tracking-wider transition-colors ${
+                isActive ? "text-obsidian font-semibold" : "text-muted"
               }`}
             >
-              <Icon className="w-4 h-4" />
-              <span className="truncate max-w-[64px]">{tab.label}</span>
+              {isActive && (
+                <span className="absolute top-0 inset-x-4 h-[2px] bg-champagne" />
+              )}
+              <Icon className={`w-[18px] h-[18px] ${isActive ? "text-champagne" : ""}`} />
+              <span className="truncate max-w-[68px]">{tab.label}</span>
             </Link>
           );
         })}
@@ -446,7 +465,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
 
       {/* Privacy-Conscious Analytics Consent Banner */}
       {consentChoice === null && (
-        <div className="fixed bottom-16 xl:bottom-4 right-4 z-50 max-w-sm bg-obsidian text-ivory border border-champagne/50 p-4 text-xs space-y-3 shadow-lg">
+        <div className="fixed bottom-[68px] xl:bottom-4 inset-x-3 sm:inset-x-auto sm:right-4 z-50 sm:max-w-sm bg-obsidian text-ivory border border-champagne/50 p-4 text-xs space-y-3 shadow-lg">
           <p className="leading-relaxed text-beige">
             We use privacy-conscious storefront analytics to understand product demand. No third-party ad trackers are loaded.
           </p>
@@ -454,14 +473,14 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setConsent("granted")}
-              className="px-3.5 py-1.5 bg-champagne text-obsidian font-ui uppercase tracking-wider text-[10px]"
+              className="px-3.5 py-2 bg-champagne text-obsidian font-ui uppercase tracking-wider text-[10px]"
             >
               Allow Analytics
             </button>
             <button
               type="button"
               onClick={() => setConsent("denied")}
-              className="px-3.5 py-1.5 border border-beige/40 text-ivory font-ui uppercase tracking-wider text-[10px]"
+              className="px-3.5 py-2 border border-beige/40 text-ivory font-ui uppercase tracking-wider text-[10px]"
             >
               Essential Only
             </button>

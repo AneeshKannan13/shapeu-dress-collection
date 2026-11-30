@@ -121,7 +121,7 @@ export default function ShoppingBagPage() {
                   className="w-28 aspect-[3/4] bg-ivory border border-beige shrink-0 overflow-hidden"
                 >
                   <img
-                    src={item.image_url || "/brand/shapeu-logo.svg"}
+                    src={item.image_url || "/brand/shapeu-logo.webp"}
                     alt={item.product_name}
                     className="w-full h-full object-cover"
                   />

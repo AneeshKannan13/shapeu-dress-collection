@@ -377,7 +377,7 @@ function AccountContent() {
             wishlist.map((w) => (
               <Link key={w.id} href={`/products/${w.slug}`} className="bg-white border border-beige overflow-hidden">
                 <div className="aspect-[3/4] bg-ivory">
-                  <img src={w.primary_image || "/brand/shapeu-logo.svg"} alt={w.name} className="w-full h-full object-cover" />
+                  <img src={w.primary_image || "/brand/shapeu-logo.webp"} alt={w.name} className="w-full h-full object-cover" />
                 </div>
                 <div className="p-4">
                   <p className="font-display text-xl text-obsidian">{w.name}</p>

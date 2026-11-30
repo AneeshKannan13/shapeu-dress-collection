@@ -189,11 +189,18 @@ export default function AdminPortalPage() {
     return (
       <div className="min-h-screen bg-obsidian text-ivory flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-[#1B1A18] border border-champagne/50 p-8 space-y-6">
-          <div className="space-y-1 text-center">
+          <div className="space-y-3 text-center">
+            <div className="inline-block bg-ivory px-4 py-2.5 border border-champagne/60">
+              <img
+                src="/brand/shapeu-logo.webp"
+                alt="SHAPE U – Dress Collection"
+                className="h-16 w-auto object-contain mx-auto"
+              />
+            </div>
             <p className="font-ui text-[10px] uppercase tracking-[0.26em] text-champagne">
               Restricted Access · RBAC Protected
             </p>
-            <h1 className="font-display text-4xl text-ivory">SHAPE U Admin Portal</h1>
+            <h1 className="font-display text-3xl sm:text-4xl text-ivory">SHAPE U Admin Portal</h1>
             <p className="text-xs text-beige/70">
               Sign in with an authorised administrator account.
             </p>
@@ -405,9 +412,15 @@ export default function AdminPortalPage() {
       {/* Sidebar */}
       <aside className="w-full lg:w-64 bg-obsidian text-ivory border-r border-champagne/35 p-6 flex flex-col justify-between shrink-0">
         <div className="space-y-8">
-          <div>
-            <p className="font-display text-2xl tracking-[0.2em]">SHAPE U</p>
-            <p className="font-ui text-[10px] uppercase tracking-[0.2em] text-champagne mt-0.5">
+          <div className="space-y-2">
+            <div className="inline-block bg-ivory px-3 py-2 border border-champagne/60">
+              <img
+                src={siteSettings.logo_url || "/brand/shapeu-logo.webp"}
+                alt="SHAPE U"
+                className="h-12 w-auto object-contain"
+              />
+            </div>
+            <p className="font-ui text-[10px] uppercase tracking-[0.2em] text-champagne">
               Admin Portal · {user.roles.join(", ")}
             </p>
           </div>
@@ -931,9 +944,9 @@ export default function AdminPortalPage() {
             <div className="p-4 bg-ivory border border-champagne/40 flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-4">
                 <img
-                  src={siteSettings.logo_url || "/brand/shapeu-logo.svg"}
+                  src={siteSettings.logo_url || "/brand/shapeu-logo.webp"}
                   alt="Current SHAPE U Logo"
-                  className="h-12 w-auto object-contain"
+                  className="h-14 w-auto object-contain"
                 />
                 <div className="text-xs">
                   <p className="font-semibold text-obsidian">Official Brand Logo</p>
