@@ -21,7 +21,7 @@ import { QuickViewDrawer } from "@/components/QuickViewDrawer";
 export function SiteShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { lang, setLang, t, cart, wishlistIds, settings, announcements, flyEvent } = useStore();
+  const { lang, setLang, t, user, cart, wishlistIds, settings, announcements, flyEvent } = useStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState("");
@@ -161,8 +161,8 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
                 )}
               </Link>
               <Link
-                href="/account"
-                aria-label="Customer Account"
+                href={user?.is_admin ? "/admin/dashboard" : "/account"}
+                aria-label={user?.is_admin ? "Admin Dashboard" : "Customer Account"}
                 className="hidden sm:inline-flex w-9 h-9 items-center justify-center text-obsidian hover:text-champagne transition-colors"
               >
                 <User className="w-[18px] h-[18px]" />
@@ -403,7 +403,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
           { href: "/shop", icon: Store, label: t("nav_shop") },
           { href: "/colour-studio", icon: Palette, label: "Colour" },
           { href: "/account?tab=wishlist", icon: Heart, label: t("nav_wishlist") },
-          { href: "/account", icon: User, label: t("nav_account") },
+          { href: user?.is_admin ? "/admin/dashboard" : "/account", icon: User, label: user?.is_admin ? "Admin" : t("nav_account") },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive =

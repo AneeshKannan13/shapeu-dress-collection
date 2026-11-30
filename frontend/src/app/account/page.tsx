@@ -2,11 +2,13 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Shield } from "lucide-react";
 import { apiFetch, formatINR, setStoredTokens } from "@/lib/api";
 import { useStore } from "@/context/StoreContext";
 
 function AccountContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const initialTab = searchParams.get("tab") || "profile";
   const { user, refreshUser, logout, colourProfile } = useStore();
@@ -44,12 +46,16 @@ function AccountContent() {
 
   useEffect(() => {
     if (!user) return;
+    if (user.is_admin) {
+      router.replace("/admin/dashboard");
+      return;
+    }
     setProfileName(user.full_name || "");
     setProfilePhone(user.phone || "");
     apiFetch<any[]>("/orders").then(setOrders).catch(() => {});
     apiFetch<any[]>("/auth/addresses").then(setAddresses).catch(() => {});
     apiFetch<any[]>("/wishlist").then(setWishlist).catch(() => {});
-  }, [user]);
+  }, [user, router]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,6 +68,10 @@ function AccountContent() {
         });
         setStoredTokens(res.access_token, res.refresh_token);
         await refreshUser();
+        const me = await apiFetch<any>("/auth/me").catch(() => null);
+        if (me?.is_admin) {
+          router.replace("/admin/dashboard");
+        }
       } else if (authMode === "register") {
         const res = await apiFetch<any>("/auth/register", {
           method: "POST",
@@ -220,6 +230,40 @@ function AccountContent() {
                 Forgot password?
               </button>
             )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (user.is_admin) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-20 text-center space-y-5">
+        <div className="bg-obsidian text-ivory border border-champagne/50 p-8 space-y-4">
+          <p className="font-ui text-[10px] uppercase tracking-[0.24em] text-champagne flex items-center justify-center gap-2">
+            <Shield className="w-4 h-4" /> Administrator Session Active
+          </p>
+          <h1 className="font-display text-3xl text-ivory">
+            Opening SHAPE U Admin Dashboard...
+          </h1>
+          <p className="text-xs text-beige/80">
+            Signed in as {user.email}. Redirecting you to the separate management workspace for
+            products, pricing, cloth style availability, inventory, and orders.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <Link
+              href="/admin/dashboard"
+              className="bg-champagne text-obsidian font-ui text-xs uppercase tracking-[0.18em] px-6 py-3 hover:bg-ivory transition-colors"
+            >
+              Open Admin Dashboard →
+            </Link>
+            <button
+              type="button"
+              onClick={logout}
+              className="border border-champagne/40 text-ivory font-ui text-xs uppercase tracking-[0.16em] px-5 py-3 hover:border-champagne"
+            >
+              Sign Out
+            </button>
           </div>
         </div>
       </div>
