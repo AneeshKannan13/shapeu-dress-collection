@@ -1,0 +1,65 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-obsidian: #141414;
+  --color-champagne: #B89B5E;
+  --color-ivory: #FAF7F0;
+  --color-beige: #E8DDCE;
+  --color-dusty-rose: #C69B98;
+  --color-white: #FFFFFF;
+  --color-ink: #242424;
+  --color-muted: #77716A;
+}
+
+html {
+  background-color: var(--color-ivory);
+  color: var(--color-ink);
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--color-ivory);
+  color: var(--color-ink);
+  font-family: var(--font-dm-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  /* Subtle woven paper/linen boutique texture */
+  background-image: radial-gradient(rgba(184, 155, 94, 0.05) 0.5px, transparent 0.5px);
+  background-size: 16px 16px;
+}
+
+body.lang-ta {
+  font-family: var(--font-noto-tamil), var(--font-dm-sans), sans-serif;
+}
+
+.hairline-gold {
+  border-color: rgba(184, 155, 94, 0.35);
+}
+
+.btn-primary {
+  @apply inline-flex items-center justify-center gap-2 bg-obsidian text-ivory font-ui text-xs uppercase tracking-[0.18em] px-7 py-3.5 border border-obsidian transition-colors duration-200 hover:bg-champagne hover:border-champagne hover:text-obsidian disabled:opacity-45 disabled:cursor-not-allowed rounded-[2px];
+}
+
+.btn-outline {
+  @apply inline-flex items-center justify-center gap-2 bg-transparent text-obsidian font-ui text-xs uppercase tracking-[0.18em] px-7 py-3.5 border border-champagne transition-colors duration-200 hover:bg-obsidian hover:text-ivory hover:border-obsidian disabled:opacity-45 disabled:cursor-not-allowed rounded-[2px];
+}
+
+.input-editorial {
+  @apply w-full bg-white border border-beige px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus:outline-none focus:border-champagne transition-colors rounded-[2px];
+}
+
+.editorial-divider {
+  height: 1px;
+  background-color: rgba(184, 155, 94, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: shapeu-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: CSRF_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: shapeu-postgres
+          property: connectionString
+      - key: STORAGE_BACKEND
+        value: local
+      - key: RAZORPAY_MODE
+        value: test
+
+databases:
+  - name: shapeu-postgres
+    plan: free
+    databaseName: shapeu_db
+    user: shapeu

@@ -1,0 +1,58 @@
+"""Default configurable store settings — zero invented policies or hardcoded contacts."""
+from typing import Any, Dict
+from sqlalchemy.orm import Session
+from app.models.models import WebsiteSetting
+
+DEFAULT_SETTINGS: Dict[str, Any] = {
+    "brand_name": "SHAPE U",
+    "brand_subtitle": "Dress Collection",
+    "tagline": "Elegance in Every Outfit",
+    "secondary_tagline": "Your Style. Your Statement.",
+    "developed_by": "SAGBAG INFOTECH",
+    "logo_url": "/brand/shapeu-logo.svg",
+    "instagram_url": "https://www.instagram.com/the_shapeu/",
+    "whatsapp_number": "+917708970473",
+    "support_email": "",
+    "store_address": "",
+    "currency": "INR",
+    "currency_symbol": "₹",
+    "shipping_charge_paise": 9900,
+    "free_shipping_threshold_paise": 199900,
+    "cod_enabled": True,
+    "whatsapp_ordering_enabled": True,
+    "razorpay_enabled": True,
+    "hero_headline": "Wear What Makes You, You.",
+    "hero_subheading": "Discover elegant collections and colours that complement your unique style.",
+    "about_text": "SHAPE U – Dress Collection curates refined women's silhouettes designed for effortless poise in every occasion. Configure your full brand story from the Administrator Dashboard.",
+    "shipping_policy": "Shipping timelines, dispatch schedules, and courier partners are configurable in Admin Settings.",
+    "return_policy": "Return and exchange eligibility terms are configurable in Admin Settings.",
+    "privacy_policy": "Customer privacy terms, consent controls, and ephemeral selfie processing commitments are configurable in Admin Settings.",
+    "terms_and_conditions": "Terms and conditions of sale are configurable in Admin Settings.",
+}
+
+
+def get_all_settings(db: Session) -> Dict[str, Any]:
+    merged = dict(DEFAULT_SETTINGS)
+    rows = db.query(WebsiteSetting).all()
+    for row in rows:
+        merged[row.key] = row.value
+    return merged
+
+
+def get_setting(db: Session, key: str, default: Any = None) -> Any:
+    row = db.query(WebsiteSetting).filter(WebsiteSetting.key == key).first()
+    if row is not None:
+        return row.value
+    return DEFAULT_SETTINGS.get(key, default)
+
+
+def upsert_settings(db: Session, updates: Dict[str, Any], actor_id: str) -> Dict[str, Any]:
+    for key, val in updates.items():
+        row = db.query(WebsiteSetting).filter(WebsiteSetting.key == key).first()
+        if row:
+            row.value = val
+            row.updated_by = actor_id
+        else:
+            db.add(WebsiteSetting(key=key, value=val, updated_by=actor_id))
+    db.commit()
+    return get_all_settings(db)
