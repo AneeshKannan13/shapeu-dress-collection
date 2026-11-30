@@ -30,16 +30,26 @@ def get_optional_user(
     try:
         payload = decode_access_token(token)
         user_id = payload.get("sub")
-        if not user_id:
+        user_email = payload.get("email")
+        if not user_id and not user_email:
             return None
     except jwt.PyJWTError:
         return None
-    user = (
-        db.query(User)
-        .options(joinedload(User.user_roles).joinedload(UserRole.role))
-        .filter(User.id == user_id, User.is_active == True, User.deleted_at.is_(None))
-        .first()
-    )
+    user = None
+    if user_id:
+        user = (
+            db.query(User)
+            .options(joinedload(User.user_roles).joinedload(UserRole.role))
+            .filter(User.id == user_id, User.is_active == True, User.deleted_at.is_(None))
+            .first()
+        )
+    if not user and user_email:
+        user = (
+            db.query(User)
+            .options(joinedload(User.user_roles).joinedload(UserRole.role))
+            .filter(User.email == user_email.lower(), User.is_active == True, User.deleted_at.is_(None))
+            .first()
+        )
     return user
 
 

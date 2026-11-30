@@ -5,22 +5,28 @@ import Link from "next/link";
 import {
   BarChart3,
   Boxes,
+  Edit3,
   FileText,
+  FolderTree,
   LogOut,
   Megaphone,
   Package,
   Palette,
+  Plus,
   Settings,
   Shield,
   ShoppingCart,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { API_BASE, apiFetch, formatINR, setStoredTokens } from "@/lib/api";
 import { useStore } from "@/context/StoreContext";
+import { AdminProductEditorModal } from "@/components/AdminProductEditorModal";
 
 type AdminTab =
   | "overview"
   | "products"
+  | "catalog"
   | "inventory"
   | "orders"
   | "marketing"
@@ -41,21 +47,34 @@ const ORDER_STATUSES = [
   "Refunded",
 ];
 
+interface DraftVariant {
+  size: string;
+  colour_name: string;
+  colour_hex: string;
+  mrp_inr: string;
+  selling_inr: string;
+  cost_inr: string;
+  stock: string;
+}
+
 export default function AdminPortalPage() {
   const { user, refreshUser, logout } = useStore();
-  const [tab, setTab] = useState<AdminTab>("overview");
+  const [tab, setTab] = useState<AdminTab>("products");
 
   // Admin Login Form
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [mfaCode, setMfaCode] = useState("");
   const [needsMfa, setNeedsMfa] = useState(false);
+  const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
   // Dashboard data
   const [period, setPeriod] = useState("all");
   const [overview, setOverview] = useState<any | null>(null);
   const [products, setProducts] = useState<any[]>([]);
+  const [productSearch, setProductSearch] = useState("");
+  const [editingProduct, setEditingProduct] = useState<any | null>(null);
   const [categories, setCategories] = useState<any[]>([]);
   const [collections, setCollections] = useState<any[]>([]);
   const [inventory, setInventory] = useState<any[]>([]);
@@ -65,28 +84,39 @@ export default function AdminPortalPage() {
   const [aiData, setAiData] = useState<any | null>(null);
   const [siteSettings, setSiteSettings] = useState<Record<string, any>>({});
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
-  // New Product form
+  // New Product form (supports full fields + multiple priced variants + photo upload)
+  const [creatingProduct, setCreatingProduct] = useState(false);
+  const [createFormMsg, setCreateFormMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [newProdFile, setNewProdFile] = useState<File | null>(null);
   const [newProd, setNewProd] = useState({
     name: "",
+    name_ta: "",
     sku: "",
     category_id: "",
+    collection_id: "",
+    short_description: "",
     fabric: "Cotton Silk",
     pattern: "Solid",
     fit: "Regular",
     sleeve_type: "Three-Quarter Sleeve",
     neck_type: "V-Neck",
     occasion: "Festive",
+    wash_care: "Gentle cold hand wash separately.",
     mrp_inr: "1499",
     selling_inr: "1099",
     cost_inr: "620",
-    variant_size: "M",
-    variant_colour: "Soft Lavender",
-    variant_hex: "#C5B4D6",
-    variant_stock: "10",
     status: "published",
   });
+  const [draftVariants, setDraftVariants] = useState<DraftVariant[]>([
+    { size: "M", colour_name: "Soft Lavender", colour_hex: "#C5B4D6", mrp_inr: "1499", selling_inr: "1099", cost_inr: "620", stock: "10" },
+    { size: "L", colour_name: "Soft Lavender", colour_hex: "#C5B4D6", mrp_inr: "1499", selling_inr: "1099", cost_inr: "620", stock: "8" },
+  ]);
+
+  // New Category & Collection forms
+  const [newCat, setNewCat] = useState({ name: "", name_ta: "", description: "", show_on_homepage: true });
+  const [newCol, setNewCol] = useState({ name: "", name_ta: "", collection_type: "featured", description: "" });
 
   // New Coupon form
   const [newCoupon, setNewCoupon] = useState({
@@ -105,13 +135,12 @@ export default function AdminPortalPage() {
     image_url: "",
   });
 
-  // AI Override state
   const [aiEdits, setAiEdits] = useState<Record<string, { name: string; hex: string; explanation: string }>>({});
   const [invoiceModal, setInvoiceModal] = useState<any | null>(null);
 
-  const notify = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 4000);
+  const notify = (text: string, type: "ok" | "err" = "ok") => {
+    setToast({ type, text });
+    setTimeout(() => setToast(null), 5000);
   };
 
   const loadTabData = useCallback(async () => {
@@ -119,7 +148,7 @@ export default function AdminPortalPage() {
     try {
       if (tab === "overview") {
         setOverview(await apiFetch(`/admin/overview?period=${period}`));
-      } else if (tab === "products") {
+      } else if (tab === "products" || tab === "catalog") {
         const [prods, cats, cols] = await Promise.all([
           apiFetch("/admin/products"),
           apiFetch("/admin/categories"),
@@ -128,6 +157,10 @@ export default function AdminPortalPage() {
         setProducts(prods);
         setCategories(cats);
         setCollections(cols);
+        // Keep editing product modal fresh if open
+        setEditingProduct((prev: any) =>
+          prev ? prods.find((p: any) => p.id === prev.id) || null : null
+        );
       } else if (tab === "inventory") {
         setInventory(await apiFetch("/admin/inventory"));
       } else if (tab === "orders") {
@@ -154,7 +187,7 @@ export default function AdminPortalPage() {
         setAuditLogs(await apiFetch("/admin/audit-logs"));
       }
     } catch (err: any) {
-      notify(err.message || "Unable to load section (check role permissions).");
+      notify(err.message || "Unable to load section (check role permissions).", "err");
     }
   }, [tab, period, user]);
 
@@ -165,11 +198,12 @@ export default function AdminPortalPage() {
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
+    setLoginBusy(true);
     try {
       const res = await apiFetch<any>("/auth/login", {
         method: "POST",
         body: JSON.stringify({
-          email,
+          email: email.trim(),
           password,
           mfa_code: mfaCode || null,
           require_admin: true,
@@ -182,13 +216,15 @@ export default function AdminPortalPage() {
         setNeedsMfa(true);
       }
       setLoginError(err.message || "Invalid administrator credentials.");
+    } finally {
+      setLoginBusy(false);
     }
   };
 
   if (!user || !user.is_admin) {
     return (
       <div className="min-h-screen bg-obsidian text-ivory flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-[#1B1A18] border border-champagne/50 p-8 space-y-6">
+        <div className="w-full max-w-md bg-[#1B1A18] border border-champagne/50 p-7 sm:p-8 space-y-6">
           <div className="space-y-3 text-center">
             <div className="inline-block bg-ivory px-4 py-2.5 border border-champagne/60">
               <img
@@ -234,9 +270,10 @@ export default function AdminPortalPage() {
             )}
             <button
               type="submit"
-              className="w-full bg-champagne text-obsidian font-ui text-xs uppercase tracking-[0.2em] py-3.5 hover:bg-ivory transition-colors"
+              disabled={loginBusy}
+              className="w-full bg-champagne text-obsidian font-ui text-xs uppercase tracking-[0.2em] py-3.5 hover:bg-ivory transition-colors disabled:opacity-50"
             >
-              Sign In to Admin Portal
+              {loginBusy ? "Signing In..." : "Sign In to Admin Portal"}
             </button>
           </form>
 
@@ -252,45 +289,82 @@ export default function AdminPortalPage() {
     );
   }
 
-  // Action handlers
+  // Product Creation Handler (Multi-Variant + Optional Immediate Photo + AI)
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCreatingProduct(true);
+    setCreateFormMsg(null);
     try {
-      await apiFetch("/admin/products", {
+      const cleanSku =
+        newProd.sku.trim() ||
+        `SHU-${newProd.name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 5).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`;
+
+      const variantsPayload = draftVariants.map((dv, idx) => ({
+        sku: `${cleanSku}-${dv.colour_name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 3).toUpperCase()}-${dv.size.toUpperCase()}-${idx + 1}`,
+        size: dv.size.trim() || "M",
+        colour_name: dv.colour_name.trim() || "Standard",
+        colour_hex: dv.colour_hex || "#B89B5E",
+        mrp_paise: Math.max(0, Math.round(Number(dv.mrp_inr || newProd.mrp_inr || 0) * 100)),
+        selling_price_paise: Math.max(0, Math.round(Number(dv.selling_inr || newProd.selling_inr || 0) * 100)),
+        cost_price_paise:
+          (dv.cost_inr || newProd.cost_inr) !== ""
+            ? Math.max(0, Math.round(Number(dv.cost_inr || newProd.cost_inr) * 100))
+            : null,
+        stock_quantity: Math.max(0, Math.round(Number(dv.stock || 0))),
+        is_available: true,
+      }));
+
+      const created = await apiFetch<any>("/admin/products", {
         method: "POST",
         body: JSON.stringify({
-          name: newProd.name,
-          sku: newProd.sku,
+          name: newProd.name.trim(),
+          name_ta: newProd.name_ta.trim() || null,
+          sku: cleanSku,
           category_id: newProd.category_id || null,
-          fabric: newProd.fabric,
-          pattern: newProd.pattern,
-          fit: newProd.fit,
-          sleeve_type: newProd.sleeve_type,
-          neck_type: newProd.neck_type,
-          occasion: newProd.occasion,
-          mrp_paise: Math.round(Number(newProd.mrp_inr) * 100),
-          selling_price_paise: Math.round(Number(newProd.selling_inr) * 100),
-          cost_price_paise: Math.round(Number(newProd.cost_inr) * 100),
+          collection_id: newProd.collection_id || null,
+          short_description: newProd.short_description.trim() || null,
+          fabric: newProd.fabric || null,
+          pattern: newProd.pattern || null,
+          fit: newProd.fit || null,
+          sleeve_type: newProd.sleeve_type || null,
+          neck_type: newProd.neck_type || null,
+          occasion: newProd.occasion || null,
+          wash_care: newProd.wash_care || null,
+          mrp_paise: Math.max(0, Math.round(Number(newProd.mrp_inr || 0) * 100)),
+          selling_price_paise: Math.max(0, Math.round(Number(newProd.selling_inr || 0) * 100)),
+          cost_price_paise:
+            newProd.cost_inr !== "" ? Math.max(0, Math.round(Number(newProd.cost_inr) * 100)) : null,
           status: newProd.status,
-          variants: [
-            {
-              sku: `${newProd.sku}-${newProd.variant_size}`,
-              size: newProd.variant_size,
-              colour_name: newProd.variant_colour,
-              colour_hex: newProd.variant_hex,
-              mrp_paise: Math.round(Number(newProd.mrp_inr) * 100),
-              selling_price_paise: Math.round(Number(newProd.selling_inr) * 100),
-              cost_price_paise: Math.round(Number(newProd.cost_inr) * 100),
-              stock_quantity: Number(newProd.variant_stock),
-            },
-          ],
+          variants: variantsPayload,
         }),
       });
-      notify("Product created successfully.");
-      setNewProd({ ...newProd, name: "", sku: "" });
-      loadTabData();
+
+      let extraNote = "";
+      if (newProdFile && created?.id) {
+        const fd = new FormData();
+        fd.append("file", newProdFile);
+        fd.append("view_type", "front");
+        fd.append("is_primary", "true");
+        fd.append("run_ai", "true");
+        const imgRes = await apiFetch<any>(`/admin/products/${created.id}/images`, {
+          method: "POST",
+          body: fd,
+        });
+        extraNote = ` & AI detected ${imgRes.ai_analysis?.dominant_colour_name || "palette"}.`;
+      }
+
+      const msg = `Created "${created.name}" (${created.variants?.length || 0} variants)${extraNote}`;
+      setCreateFormMsg({ type: "ok", text: msg });
+      notify(msg);
+      setNewProd({ ...newProd, name: "", name_ta: "", sku: "", short_description: "" });
+      setNewProdFile(null);
+      await loadTabData();
     } catch (err: any) {
-      notify(err.message);
+      const errText = err.message || "Unable to create product.";
+      setCreateFormMsg({ type: "err", text: errText });
+      notify(errText, "err");
+    } finally {
+      setCreatingProduct(false);
     }
   };
 
@@ -305,12 +379,10 @@ export default function AdminPortalPage() {
         method: "POST",
         body: form,
       });
-      notify(
-        `Image uploaded & AI detected: ${res.ai_analysis?.dominant_colour_name || "completed"}`
-      );
+      notify(`Image uploaded & AI detected: ${res.ai_analysis?.dominant_colour_name || "completed"}`);
       loadTabData();
     } catch (err: any) {
-      notify(err.message);
+      notify(err.message, "err");
     }
   };
 
@@ -330,6 +402,17 @@ export default function AdminPortalPage() {
     loadTabData();
   };
 
+  const handleDeleteProduct = async (p: any) => {
+    if (!window.confirm(`Permanently delete "${p.name}"?`)) return;
+    try {
+      await apiFetch(`/admin/products/${p.id}?hard=true`, { method: "DELETE" });
+      notify(`Deleted "${p.name}".`);
+      loadTabData();
+    } catch (err: any) {
+      notify(err.message, "err");
+    }
+  };
+
   const handleAdjustStock = async (variantId: string, delta: number) => {
     try {
       await apiFetch("/admin/inventory/adjust", {
@@ -344,7 +427,7 @@ export default function AdminPortalPage() {
       notify("Inventory updated.");
       loadTabData();
     } catch (err: any) {
-      notify(err.message);
+      notify(err.message, "err");
     }
   };
 
@@ -378,7 +461,7 @@ export default function AdminPortalPage() {
       notify(`Regenerated AI analysis: ${res.dominant_colour_name}`);
       loadTabData();
     } catch (err: any) {
-      notify(err.message);
+      notify(err.message, "err");
     }
   };
 
@@ -396,9 +479,16 @@ export default function AdminPortalPage() {
     notify("Official SHAPE U logo updated.");
   };
 
+  const filteredProducts = products.filter((p) => {
+    if (!productSearch.trim()) return true;
+    const q = productSearch.toLowerCase();
+    return p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q);
+  });
+
   const navItems: { id: AdminTab; label: string; icon: any }[] = [
+    { id: "products", label: "Products & Prices", icon: Package },
+    { id: "catalog", label: "Categories", icon: FolderTree },
     { id: "overview", label: "Overview", icon: BarChart3 },
-    { id: "products", label: "Products", icon: Package },
     { id: "inventory", label: "Inventory", icon: Boxes },
     { id: "orders", label: "Orders", icon: ShoppingCart },
     { id: "marketing", label: "Marketing", icon: Megaphone },
@@ -409,22 +499,31 @@ export default function AdminPortalPage() {
 
   return (
     <div className="min-h-screen bg-ivory flex flex-col lg:flex-row">
-      {/* Sidebar */}
-      <aside className="w-full lg:w-64 bg-obsidian text-ivory border-r border-champagne/35 p-6 flex flex-col justify-between shrink-0">
-        <div className="space-y-8">
-          <div className="space-y-2">
-            <div className="inline-block bg-ivory px-3 py-2 border border-champagne/60">
-              <img
-                src={siteSettings.logo_url || "/brand/shapeu-logo.webp"}
-                alt="SHAPE U"
-                className="h-12 w-auto object-contain"
-              />
+      {/* Sidebar / Mobile Top Bar */}
+      <aside className="w-full lg:w-64 bg-obsidian text-ivory border-r border-champagne/35 p-4 lg:p-6 flex flex-col justify-between shrink-0">
+        <div className="space-y-4 lg:space-y-7">
+          <div className="flex items-center justify-between lg:block">
+            <div className="space-y-1.5">
+              <div className="inline-block bg-ivory px-3 py-1.5 border border-champagne/60">
+                <img
+                  src={siteSettings.logo_url || "/brand/shapeu-logo.webp"}
+                  alt="SHAPE U"
+                  className="h-10 lg:h-12 w-auto object-contain"
+                />
+              </div>
+              <p className="font-ui text-[10px] uppercase tracking-[0.18em] text-champagne">
+                {user.roles.join(", ")}
+              </p>
             </div>
-            <p className="font-ui text-[10px] uppercase tracking-[0.2em] text-champagne">
-              Admin Portal · {user.roles.join(", ")}
-            </p>
+            <div className="flex items-center gap-3 lg:hidden text-xs">
+              <Link href="/" className="text-beige underline">Store</Link>
+              <button type="button" onClick={logout} className="text-dustyrose font-ui uppercase text-[10px]">
+                Sign Out
+              </button>
+            </div>
           </div>
-          <nav className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible">
+
+          <nav className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 no-scrollbar">
             {navItems.map((item) => {
               const Icon = item.icon;
               return (
@@ -432,7 +531,7 @@ export default function AdminPortalPage() {
                   key={item.id}
                   type="button"
                   onClick={() => setTab(item.id)}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 text-xs font-ui uppercase tracking-[0.14em] whitespace-nowrap transition-colors ${
+                  className={`flex items-center gap-2.5 px-3 py-2.5 text-xs font-ui uppercase tracking-[0.12em] whitespace-nowrap transition-colors ${
                     tab === item.id
                       ? "bg-champagne text-obsidian font-semibold"
                       : "text-beige hover:bg-white/5"
@@ -461,14 +560,480 @@ export default function AdminPortalPage() {
       </aside>
 
       {/* Main Workspace */}
-      <main className="flex-1 p-6 lg:p-10 space-y-8 overflow-x-auto">
+      <main className="flex-1 p-4 sm:p-6 lg:p-10 space-y-8 overflow-x-auto">
         {toast && (
-          <div className="bg-obsidian text-ivory border border-champagne px-4 py-3 text-xs font-ui">
-            {toast}
+          <div
+            className={`px-4 py-3 text-xs font-ui border ${
+              toast.type === "ok"
+                ? "bg-obsidian text-ivory border-champagne"
+                : "bg-dustyrose/30 text-obsidian border-dustyrose"
+            }`}
+          >
+            {toast.text}
           </div>
         )}
 
-        {/* 1. OVERVIEW */}
+        {/* PRODUCTS & VARIANT PRICING */}
+        {tab === "products" && (
+          <div className="space-y-8">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-champagne/30 pb-4">
+              <div>
+                <p className="font-ui text-[10px] uppercase tracking-[0.22em] text-champagne">
+                  Full Catalogue &amp; Price Control
+                </p>
+                <h1 className="font-display text-3xl sm:text-4xl text-obsidian">
+                  Products &amp; Variant Pricing
+                </h1>
+              </div>
+              <a
+                href={`${API_BASE}/admin/products/export-csv`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn-outline py-2 px-4 text-[11px]"
+              >
+                Export CSV
+              </a>
+            </div>
+
+            {/* Add New Product Form with Multi-Variant Pricing */}
+            <form onSubmit={handleCreateProduct} className="bg-white border border-champagne/40 p-4 sm:p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-beige pb-3">
+                <h2 className="font-display text-2xl text-obsidian">Add New Product &amp; Assign Prices</h2>
+                <span className="text-[11px] font-ui text-muted">
+                  Leave SKU blank to auto-generate
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <label className="block font-ui uppercase text-muted mb-1">Product Name *</label>
+                  <input required placeholder="e.g. Royal Silk Anarkali" value={newProd.name} onChange={(e) => setNewProd({ ...newProd, name: e.target.value })} className="input-editorial" />
+                </div>
+                <div>
+                  <label className="block font-ui uppercase text-muted mb-1">Tamil Name (Optional)</label>
+                  <input placeholder="தமிழ் பெயர்" value={newProd.name_ta} onChange={(e) => setNewProd({ ...newProd, name_ta: e.target.value })} className="input-editorial" />
+                </div>
+                <div>
+                  <label className="block font-ui uppercase text-muted mb-1">SKU (Auto if blank)</label>
+                  <input placeholder="e.g. SHU-ANK-009" value={newProd.sku} onChange={(e) => setNewProd({ ...newProd, sku: e.target.value })} className="input-editorial" />
+                </div>
+                <div>
+                  <label className="block font-ui uppercase text-muted mb-1">Status</label>
+                  <select value={newProd.status} onChange={(e) => setNewProd({ ...newProd, status: e.target.value })} className="input-editorial">
+                    <option value="published">Published (Live)</option>
+                    <option value="draft">Draft</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-ui uppercase text-muted mb-1">Category</label>
+                  <select value={newProd.category_id} onChange={(e) => setNewProd({ ...newProd, category_id: e.target.value })} className="input-editorial">
+                    <option value="">Select Category</option>
+                    {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-ui uppercase text-muted mb-1">Collection</label>
+                  <select value={newProd.collection_id} onChange={(e) => setNewProd({ ...newProd, collection_id: e.target.value })} className="input-editorial">
+                    <option value="">Select Collection</option>
+                    {collections.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-ui uppercase text-muted mb-1">Fabric</label>
+                  <input value={newProd.fabric} onChange={(e) => setNewProd({ ...newProd, fabric: e.target.value })} className="input-editorial" />
+                </div>
+                <div>
+                  <label className="block font-ui uppercase text-muted mb-1">Occasion</label>
+                  <input value={newProd.occasion} onChange={(e) => setNewProd({ ...newProd, occasion: e.target.value })} className="input-editorial" />
+                </div>
+
+                <div>
+                  <label className="block font-ui uppercase text-muted mb-1">Base MRP (₹) *</label>
+                  <input required type="number" step="0.01" min="0" value={newProd.mrp_inr} onChange={(e) => setNewProd({ ...newProd, mrp_inr: e.target.value })} className="input-editorial" />
+                </div>
+                <div>
+                  <label className="block font-ui uppercase text-muted mb-1">Base Selling Price (₹) *</label>
+                  <input required type="number" step="0.01" min="0" value={newProd.selling_inr} onChange={(e) => setNewProd({ ...newProd, selling_inr: e.target.value })} className="input-editorial font-semibold" />
+                </div>
+                <div>
+                  <label className="block font-ui uppercase text-muted mb-1">Purchase Cost (₹ · Admin Only)</label>
+                  <input type="number" step="0.01" min="0" value={newProd.cost_inr} onChange={(e) => setNewProd({ ...newProd, cost_inr: e.target.value })} className="input-editorial" />
+                </div>
+                <div>
+                  <label className="block font-ui uppercase text-muted mb-1">Primary Photo (Optional + Auto AI)</label>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => setNewProdFile(e.target.files?.[0] || null)}
+                    className="input-editorial py-1.5 text-[11px]"
+                  />
+                </div>
+              </div>
+
+              <div className="text-xs">
+                <label className="block font-ui uppercase text-muted mb-1">Short Description</label>
+                <input
+                  placeholder="Describe drape, silhouette, and key styling detail..."
+                  value={newProd.short_description}
+                  onChange={(e) => setNewProd({ ...newProd, short_description: e.target.value })}
+                  className="input-editorial"
+                />
+              </div>
+
+              {/* Multi-Variant Price Matrix on Creation */}
+              <div className="border-t border-beige pt-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="font-ui text-xs uppercase tracking-wider text-obsidian">
+                    Size &amp; Colour Variants with Individual Prices
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftVariants([
+                        ...draftVariants,
+                        {
+                          size: "XL",
+                          colour_name: draftVariants[0]?.colour_name || "Soft Lavender",
+                          colour_hex: draftVariants[0]?.colour_hex || "#C5B4D6",
+                          mrp_inr: newProd.mrp_inr,
+                          selling_inr: newProd.selling_inr,
+                          cost_inr: newProd.cost_inr,
+                          stock: "10",
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-ui text-champagne hover:text-obsidian underline"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Size/Colour Row
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {draftVariants.map((dv, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 items-end bg-ivory/60 border border-beige p-2.5 text-xs"
+                    >
+                      <div>
+                        <label className="block text-[10px] uppercase text-muted mb-0.5">Size</label>
+                        <input
+                          required
+                          value={dv.size}
+                          onChange={(e) => {
+                            const next = [...draftVariants];
+                            next[idx] = { ...dv, size: e.target.value };
+                            setDraftVariants(next);
+                          }}
+                          className="input-editorial py-1.5"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase text-muted mb-0.5">Colour</label>
+                        <input
+                          required
+                          value={dv.colour_name}
+                          onChange={(e) => {
+                            const next = [...draftVariants];
+                            next[idx] = { ...dv, colour_name: e.target.value };
+                            setDraftVariants(next);
+                          }}
+                          className="input-editorial py-1.5"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase text-muted mb-0.5">Swatch</label>
+                        <input
+                          type="color"
+                          value={dv.colour_hex}
+                          onChange={(e) => {
+                            const next = [...draftVariants];
+                            next[idx] = { ...dv, colour_hex: e.target.value };
+                            setDraftVariants(next);
+                          }}
+                          className="w-full h-9 border border-beige bg-white p-0.5"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase text-muted mb-0.5">MRP (₹)</label>
+                        <input
+                          required
+                          type="number"
+                          step="0.01"
+                          value={dv.mrp_inr}
+                          onChange={(e) => {
+                            const next = [...draftVariants];
+                            next[idx] = { ...dv, mrp_inr: e.target.value };
+                            setDraftVariants(next);
+                          }}
+                          className="input-editorial py-1.5"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase text-muted mb-0.5">Selling (₹)</label>
+                        <input
+                          required
+                          type="number"
+                          step="0.01"
+                          value={dv.selling_inr}
+                          onChange={(e) => {
+                            const next = [...draftVariants];
+                            next[idx] = { ...dv, selling_inr: e.target.value };
+                            setDraftVariants(next);
+                          }}
+                          className="input-editorial py-1.5 font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase text-muted mb-0.5">Stock</label>
+                        <input
+                          required
+                          type="number"
+                          min="0"
+                          value={dv.stock}
+                          onChange={(e) => {
+                            const next = [...draftVariants];
+                            next[idx] = { ...dv, stock: e.target.value };
+                            setDraftVariants(next);
+                          }}
+                          className="input-editorial py-1.5"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={draftVariants.length <= 1}
+                        onClick={() => setDraftVariants(draftVariants.filter((_, i) => i !== idx))}
+                        className="h-9 border border-beige bg-white text-red-700 disabled:opacity-30 flex items-center justify-center"
+                        aria-label="Remove variant row"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {createFormMsg && (
+                <p
+                  className={`text-xs font-ui px-3.5 py-2.5 border ${
+                    createFormMsg.type === "ok"
+                      ? "bg-ivory border-champagne text-obsidian"
+                      : "bg-dustyrose/25 border-dustyrose text-obsidian"
+                  }`}
+                >
+                  {createFormMsg.text}
+                </p>
+              )}
+
+              <button type="submit" disabled={creatingProduct} className="btn-primary">
+                <Plus className="w-4 h-4" /> {creatingProduct ? "Creating Product..." : "Create Product & Variants"}
+              </button>
+            </form>
+
+            {/* Product Search & Manage Table */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-display text-2xl text-obsidian">
+                  Manage Existing Products ({filteredProducts.length})
+                </h2>
+                <input
+                  type="search"
+                  placeholder="Filter by product name or SKU..."
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                  className="input-editorial w-full sm:w-72 text-xs"
+                />
+              </div>
+
+              <div className="bg-white border border-beige overflow-x-auto">
+                <table className="w-full text-xs text-left min-w-[720px]">
+                  <thead className="bg-ivory border-b border-champagne/30 font-ui uppercase text-muted">
+                    <tr>
+                      <th className="p-3">Product</th>
+                      <th className="p-3">SKU</th>
+                      <th className="p-3">Price / MRP / Cost</th>
+                      <th className="p-3">Variants</th>
+                      <th className="p-3">Status</th>
+                      <th className="p-3">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredProducts.map((p) => (
+                      <tr key={p.id} className="border-b border-beige/60 hover:bg-ivory/40">
+                        <td className="p-3">
+                          <div className="flex items-center gap-3">
+                            <img
+                              src={p.images?.[0]?.url || "/brand/shapeu-logo.webp"}
+                              alt={p.name}
+                              className="w-10 h-12 object-cover border border-beige bg-ivory shrink-0"
+                            />
+                            <div>
+                              <p className="font-medium text-obsidian">{p.name}</p>
+                              <p className="text-[11px] text-muted">{p.category_name || "Uncategorized"}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="p-3 font-ui">{p.sku}</td>
+                        <td className="p-3 font-ui">
+                          <span className="font-semibold text-obsidian">{formatINR(p.selling_price_paise)}</span>
+                          <span className="text-muted"> / {formatINR(p.mrp_paise)}</span>
+                          {p.cost_price_paise != null && (
+                            <span className="block text-[10px] text-muted">Cost: {formatINR(p.cost_price_paise)}</span>
+                          )}
+                        </td>
+                        <td className="p-3">{p.variants?.length || 0}</td>
+                        <td className="p-3 uppercase font-ui">{p.status}</td>
+                        <td className="p-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingProduct(p)}
+                              className="inline-flex items-center gap-1 bg-obsidian text-ivory px-2.5 py-1.5 font-ui uppercase text-[10px] hover:bg-champagne hover:text-obsidian transition-colors"
+                            >
+                              <Edit3 className="w-3 h-3" /> Edit / Prices
+                            </button>
+                            <button type="button" onClick={() => handleToggleProductStatus(p)} className="underline">
+                              {p.status === "published" ? "Unpublish" : "Publish"}
+                            </button>
+                            <button type="button" onClick={() => handleDuplicateProduct(p.id)} className="underline">
+                              Duplicate
+                            </button>
+                            <label className="inline-flex items-center gap-1 underline cursor-pointer text-champagne">
+                              <Upload className="w-3 h-3" /> Photo
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) handleUploadProductImage(p.id, f);
+                                }}
+                              />
+                            </label>
+                            <button type="button" onClick={() => handleDeleteProduct(p)} className="text-red-700 underline">
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* CATEGORIES & COLLECTIONS */}
+        {tab === "catalog" && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div className="bg-white border border-beige p-5 sm:p-6 space-y-5">
+              <h1 className="font-display text-3xl text-obsidian border-b border-champagne/30 pb-3">
+                Categories ({categories.length})
+              </h1>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  try {
+                    await apiFetch("/admin/categories", { method: "POST", body: JSON.stringify(newCat) });
+                    setNewCat({ name: "", name_ta: "", description: "", show_on_homepage: true });
+                    notify("Category created.");
+                    loadTabData();
+                  } catch (err: any) {
+                    notify(err.message, "err");
+                  }
+                }}
+                className="space-y-3 text-xs"
+              >
+                <input required placeholder="Category Name (e.g. Silk Sarees)" value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} className="input-editorial" />
+                <input placeholder="Tamil Name (Optional)" value={newCat.name_ta} onChange={(e) => setNewCat({ ...newCat, name_ta: e.target.value })} className="input-editorial" />
+                <input placeholder="Short Description" value={newCat.description} onChange={(e) => setNewCat({ ...newCat, description: e.target.value })} className="input-editorial" />
+                <label className="inline-flex items-center gap-2">
+                  <input type="checkbox" checked={newCat.show_on_homepage} onChange={(e) => setNewCat({ ...newCat, show_on_homepage: e.target.checked })} />
+                  Show on Homepage
+                </label>
+                <button type="submit" className="btn-primary block">Add Category</button>
+              </form>
+              <div className="space-y-2 pt-3 border-t border-beige text-xs">
+                {categories.map((c) => (
+                  <div key={c.id} className="flex items-center justify-between py-2 border-b border-beige/60">
+                    <div>
+                      <p className="font-medium text-obsidian">{c.name}</p>
+                      <p className="text-muted">/{c.slug}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!window.confirm(`Delete category "${c.name}"?`)) return;
+                        await apiFetch(`/admin/categories/${c.id}`, { method: "DELETE" });
+                        notify("Category deleted.");
+                        loadTabData();
+                      }}
+                      className="text-red-700 underline"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white border border-beige p-5 sm:p-6 space-y-5">
+              <h1 className="font-display text-3xl text-obsidian border-b border-champagne/30 pb-3">
+                Collections ({collections.length})
+              </h1>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  try {
+                    await apiFetch("/admin/collections", { method: "POST", body: JSON.stringify(newCol) });
+                    setNewCol({ name: "", name_ta: "", collection_type: "featured", description: "" });
+                    notify("Collection created.");
+                    loadTabData();
+                  } catch (err: any) {
+                    notify(err.message, "err");
+                  }
+                }}
+                className="space-y-3 text-xs"
+              >
+                <input required placeholder="Collection Name (e.g. Diwali Couture)" value={newCol.name} onChange={(e) => setNewCol({ ...newCol, name: e.target.value })} className="input-editorial" />
+                <input placeholder="Tamil Name (Optional)" value={newCol.name_ta} onChange={(e) => setNewCol({ ...newCol, name_ta: e.target.value })} className="input-editorial" />
+                <select value={newCol.collection_type} onChange={(e) => setNewCol({ ...newCol, collection_type: e.target.value })} className="input-editorial">
+                  <option value="featured">Featured</option>
+                  <option value="festive">Festive</option>
+                  <option value="seasonal">Seasonal</option>
+                  <option value="custom">Custom</option>
+                </select>
+                <input placeholder="Description" value={newCol.description} onChange={(e) => setNewCol({ ...newCol, description: e.target.value })} className="input-editorial" />
+                <button type="submit" className="btn-primary block">Add Collection</button>
+              </form>
+              <div className="space-y-2 pt-3 border-t border-beige text-xs">
+                {collections.map((c) => (
+                  <div key={c.id} className="flex items-center justify-between py-2 border-b border-beige/60">
+                    <div>
+                      <p className="font-medium text-obsidian">{c.name}</p>
+                      <p className="text-muted uppercase text-[10px]">{c.collection_type} · /{c.slug}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!window.confirm(`Delete collection "${c.name}"?`)) return;
+                        await apiFetch(`/admin/collections/${c.id}`, { method: "DELETE" });
+                        notify("Collection deleted.");
+                        loadTabData();
+                      }}
+                      className="text-red-700 underline"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* OVERVIEW */}
         {tab === "overview" && (
           <div className="space-y-8">
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-champagne/30 pb-4">
@@ -496,7 +1061,7 @@ export default function AdminPortalPage() {
 
             {overview && (
               <>
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                   {[
                     ["Total Revenue", formatINR(overview.total_revenue_paise)],
                     ["Total Orders", overview.total_orders],
@@ -511,9 +1076,9 @@ export default function AdminPortalPage() {
                     ["WhatsApp Clicks", overview.whatsapp_order_clicks],
                     ["Conversion Rate", `${overview.conversion_rate_pct}%`],
                   ].map(([label, value]) => (
-                    <div key={String(label)} className="bg-white border border-beige p-5">
+                    <div key={String(label)} className="bg-white border border-beige p-4 sm:p-5">
                       <p className="font-ui text-[10px] uppercase tracking-[0.16em] text-muted">{label}</p>
-                      <p className="font-display text-3xl text-obsidian mt-1">{value}</p>
+                      <p className="font-display text-2xl sm:text-3xl text-obsidian mt-1">{value}</p>
                     </div>
                   ))}
                 </div>
@@ -551,107 +1116,14 @@ export default function AdminPortalPage() {
           </div>
         )}
 
-        {/* 2. PRODUCTS */}
-        {tab === "products" && (
-          <div className="space-y-8">
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-champagne/30 pb-4">
-              <h1 className="font-display text-4xl text-obsidian">Product Management</h1>
-              <a
-                href={`${API_BASE}/admin/products/export-csv`}
-                target="_blank"
-                rel="noreferrer"
-                className="btn-outline py-2 px-4 text-[11px]"
-              >
-                Export CSV
-              </a>
-            </div>
-
-            {/* Add Product Form */}
-            <form onSubmit={handleCreateProduct} className="bg-white border border-beige p-6 space-y-4">
-              <h2 className="font-display text-2xl text-obsidian">Add New Garment</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                <input required placeholder="Product Name" value={newProd.name} onChange={(e) => setNewProd({ ...newProd, name: e.target.value })} className="input-editorial" />
-                <input required placeholder="SKU (e.g. SHU-009)" value={newProd.sku} onChange={(e) => setNewProd({ ...newProd, sku: e.target.value })} className="input-editorial" />
-                <select value={newProd.category_id} onChange={(e) => setNewProd({ ...newProd, category_id: e.target.value })} className="input-editorial">
-                  <option value="">Select Category</option>
-                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-                <input placeholder="Fabric" value={newProd.fabric} onChange={(e) => setNewProd({ ...newProd, fabric: e.target.value })} className="input-editorial" />
-                <input required type="number" placeholder="MRP (₹)" value={newProd.mrp_inr} onChange={(e) => setNewProd({ ...newProd, mrp_inr: e.target.value })} className="input-editorial" />
-                <input required type="number" placeholder="Selling Price (₹)" value={newProd.selling_inr} onChange={(e) => setNewProd({ ...newProd, selling_inr: e.target.value })} className="input-editorial" />
-                <input type="number" placeholder="Purchase Cost (₹)" value={newProd.cost_inr} onChange={(e) => setNewProd({ ...newProd, cost_inr: e.target.value })} className="input-editorial" />
-                <select value={newProd.status} onChange={(e) => setNewProd({ ...newProd, status: e.target.value })} className="input-editorial">
-                  <option value="published">Published</option>
-                  <option value="draft">Draft</option>
-                </select>
-                <input placeholder="Initial Size (M)" value={newProd.variant_size} onChange={(e) => setNewProd({ ...newProd, variant_size: e.target.value })} className="input-editorial" />
-                <input placeholder="Initial Colour Name" value={newProd.variant_colour} onChange={(e) => setNewProd({ ...newProd, variant_colour: e.target.value })} className="input-editorial" />
-                <input placeholder="Hex (#C5B4D6)" value={newProd.variant_hex} onChange={(e) => setNewProd({ ...newProd, variant_hex: e.target.value })} className="input-editorial" />
-                <input type="number" placeholder="Initial Stock" value={newProd.variant_stock} onChange={(e) => setNewProd({ ...newProd, variant_stock: e.target.value })} className="input-editorial" />
-              </div>
-              <button type="submit" className="btn-primary">Create Product &amp; Variant</button>
-            </form>
-
-            {/* Product Table */}
-            <div className="bg-white border border-beige overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-ivory border-b border-champagne/30 font-ui uppercase text-muted">
-                  <tr>
-                    <th className="p-3">Product</th>
-                    <th className="p-3">SKU</th>
-                    <th className="p-3">Selling / Cost</th>
-                    <th className="p-3">Variants</th>
-                    <th className="p-3">Status</th>
-                    <th className="p-3">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {products.map((p) => (
-                    <tr key={p.id} className="border-b border-beige/60">
-                      <td className="p-3 font-medium text-obsidian">{p.name}</td>
-                      <td className="p-3 font-ui">{p.sku}</td>
-                      <td className="p-3 font-ui">
-                        {formatINR(p.selling_price_paise)}
-                        {p.cost_price_paise ? ` / ${formatINR(p.cost_price_paise)}` : ""}
-                      </td>
-                      <td className="p-3">{p.variants?.length || 0}</td>
-                      <td className="p-3 uppercase font-ui">{p.status}</td>
-                      <td className="p-3 flex flex-wrap items-center gap-2">
-                        <button type="button" onClick={() => handleToggleProductStatus(p)} className="underline">
-                          {p.status === "published" ? "Unpublish" : "Publish"}
-                        </button>
-                        <button type="button" onClick={() => handleDuplicateProduct(p.id)} className="underline">
-                          Duplicate
-                        </button>
-                        <label className="inline-flex items-center gap-1 underline cursor-pointer text-champagne">
-                          <Upload className="w-3 h-3" /> Upload + AI
-                          <input
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp"
-                            className="hidden"
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) handleUploadProductImage(p.id, f);
-                            }}
-                          />
-                        </label>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* 3. INVENTORY */}
+        {/* INVENTORY */}
         {tab === "inventory" && (
           <div className="space-y-6">
             <h1 className="font-display text-4xl text-obsidian border-b border-champagne/30 pb-4">
               Inventory Control
             </h1>
             <div className="bg-white border border-beige overflow-x-auto">
-              <table className="w-full text-xs text-left">
+              <table className="w-full text-xs text-left min-w-[640px]">
                 <thead className="bg-ivory border-b border-champagne/30 font-ui uppercase text-muted">
                   <tr>
                     <th className="p-3">Product</th>
@@ -675,8 +1147,8 @@ export default function AdminPortalPage() {
                         {v.available_stock}
                       </td>
                       <td className="p-3 flex gap-2">
-                        <button type="button" onClick={() => handleAdjustStock(v.variant_id, 5)} className="px-2 py-1 border border-beige hover:border-obsidian">+5</button>
-                        <button type="button" onClick={() => handleAdjustStock(v.variant_id, -1)} className="px-2 py-1 border border-beige hover:border-obsidian">-1</button>
+                        <button type="button" onClick={() => handleAdjustStock(v.variant_id, 5)} className="px-2.5 py-1 border border-beige hover:border-obsidian">+5</button>
+                        <button type="button" onClick={() => handleAdjustStock(v.variant_id, -1)} className="px-2.5 py-1 border border-beige hover:border-obsidian">-1</button>
                       </td>
                     </tr>
                   ))}
@@ -686,7 +1158,7 @@ export default function AdminPortalPage() {
           </div>
         )}
 
-        {/* 4. ORDERS */}
+        {/* ORDERS */}
         {tab === "orders" && (
           <div className="space-y-6">
             <div className="flex items-center justify-between border-b border-champagne/30 pb-4">
@@ -740,7 +1212,7 @@ export default function AdminPortalPage() {
           </div>
         )}
 
-        {/* 5. MARKETING */}
+        {/* MARKETING */}
         {tab === "marketing" && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             <div className="bg-white border border-beige p-6 space-y-4">
@@ -829,13 +1301,13 @@ export default function AdminPortalPage() {
           </div>
         )}
 
-        {/* 6. AI COLOUR MANAGEMENT */}
+        {/* AI COLOUR MANAGEMENT */}
         {tab === "ai" && aiData && (
           <div className="space-y-8">
             <h1 className="font-display text-4xl text-obsidian border-b border-champagne/30 pb-4">
               SHAPE U Colour Intelligence Dashboard
             </h1>
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
               {[
                 ["Products Analysed", aiData.stats.products_analysed],
                 ["Pending Jobs", aiData.stats.pending_jobs],
@@ -934,7 +1406,7 @@ export default function AdminPortalPage() {
           </div>
         )}
 
-        {/* 7. SETTINGS */}
+        {/* SETTINGS */}
         {tab === "settings" && (
           <form onSubmit={handleSaveSettings} className="max-w-3xl bg-white border border-beige p-6 space-y-5">
             <h1 className="font-display text-4xl text-obsidian border-b border-champagne/30 pb-3">
@@ -950,7 +1422,7 @@ export default function AdminPortalPage() {
                 />
                 <div className="text-xs">
                   <p className="font-semibold text-obsidian">Official Brand Logo</p>
-                  <p className="text-muted">Upload the supplied SHAPE U logo file (PNG/WebP/JPEG).</p>
+                  <p className="text-muted">Upload a new SHAPE U logo file (PNG/WebP/JPEG).</p>
                 </div>
               </div>
               <label className="btn-outline py-2 px-4 text-[10px] cursor-pointer">
@@ -1009,14 +1481,14 @@ export default function AdminPortalPage() {
           </form>
         )}
 
-        {/* 8. AUDIT LOGS */}
+        {/* AUDIT LOGS */}
         {tab === "audit" && (
           <div className="space-y-4">
             <h1 className="font-display text-4xl text-obsidian border-b border-champagne/30 pb-4">
               Administrator Audit Trail
             </h1>
             <div className="bg-white border border-beige overflow-x-auto">
-              <table className="w-full text-xs text-left">
+              <table className="w-full text-xs text-left min-w-[560px]">
                 <thead className="bg-ivory border-b border-champagne/30 font-ui uppercase text-muted">
                   <tr>
                     <th className="p-3">Timestamp</th>
@@ -1040,6 +1512,20 @@ export default function AdminPortalPage() {
           </div>
         )}
       </main>
+
+      {/* Full Edit Product, Variant Pricing & Images Modal */}
+      {editingProduct && (
+        <AdminProductEditorModal
+          product={editingProduct}
+          categories={categories}
+          collections={collections}
+          onClose={() => setEditingProduct(null)}
+          onUpdated={(msg) => {
+            notify(msg);
+            loadTabData();
+          }}
+        />
+      )}
 
       {/* Printable Invoice Modal */}
       {invoiceModal && (

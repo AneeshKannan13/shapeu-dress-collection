@@ -290,6 +290,57 @@ def admin_create_collection(
     return {"id": col.id, "slug": col.slug, "name": col.name}
 
 
+@router.delete("/categories/{cat_id}")
+def admin_delete_category(
+    cat_id: str,
+    request: Request,
+    actor: User = Depends(require_permission("categories:write")),
+    db: Session = Depends(get_db),
+):
+    cat = db.query(Category).filter(Category.id == cat_id).first()
+    if not cat:
+        raise HTTPException(status_code=404, detail="Category not found.")
+    db.delete(cat)
+    record_audit_log(db, actor.id, "category_delete", "category", cat_id, request=request)
+    db.commit()
+    return {"message": "Category deleted."}
+
+
+@router.patch("/collections/{col_id}")
+def admin_update_collection(
+    col_id: str,
+    payload: CollectionIn,
+    request: Request,
+    actor: User = Depends(require_permission("collections:write")),
+    db: Session = Depends(get_db),
+):
+    col = db.query(Collection).filter(Collection.id == col_id).first()
+    if not col:
+        raise HTTPException(status_code=404, detail="Collection not found.")
+    for k, v in payload.model_dump(exclude_unset=True).items():
+        if v is not None:
+            setattr(col, k, v)
+    record_audit_log(db, actor.id, "collection_update", "collection", col.id, payload.model_dump(exclude_unset=True), request)
+    db.commit()
+    return {"id": col.id, "slug": col.slug, "name": col.name}
+
+
+@router.delete("/collections/{col_id}")
+def admin_delete_collection(
+    col_id: str,
+    request: Request,
+    actor: User = Depends(require_permission("collections:write")),
+    db: Session = Depends(get_db),
+):
+    col = db.query(Collection).filter(Collection.id == col_id).first()
+    if not col:
+        raise HTTPException(status_code=404, detail="Collection not found.")
+    db.delete(col)
+    record_audit_log(db, actor.id, "collection_delete", "collection", col_id, request=request)
+    db.commit()
+    return {"message": "Collection deleted."}
+
+
 # ---------------------------------------------------------------------------
 # Products & Variants Management
 # ---------------------------------------------------------------------------
@@ -465,18 +516,28 @@ def admin_create_product(
     actor: User = Depends(require_permission("products:write")),
     db: Session = Depends(get_db),
 ):
-    slug = payload.slug or _slugify(payload.name)
-    if db.query(Product).filter((Product.slug == slug) | (Product.sku == payload.sku)).first():
-        raise HTTPException(status_code=409, detail="Product with this slug or SKU already exists.")
+    if db.query(Product).filter(Product.sku == payload.sku.strip()).first():
+        raise HTTPException(status_code=409, detail=f"SKU '{payload.sku}' already exists. Please use a unique SKU.")
+
+    base_slug = payload.slug or _slugify(payload.name)
+    slug = base_slug
+    counter = 2
+    while db.query(Product).filter(Product.slug == slug).first():
+        slug = f"{base_slug}-{counter}"
+        counter += 1
 
     data = payload.model_dump(exclude={"variants"})
     data["slug"] = slug
+    data["sku"] = payload.sku.strip()
     prod = Product(**data)
     db.add(prod)
     db.flush()
 
-    for v in payload.variants:
-        var = ProductVariant(product_id=prod.id, **v.model_dump())
+    for idx, v in enumerate(payload.variants):
+        v_sku = v.sku.strip()
+        if db.query(ProductVariant).filter(ProductVariant.sku == v_sku).first():
+            v_sku = f"{v_sku}-{idx + 1}"
+        var = ProductVariant(product_id=prod.id, **{**v.model_dump(), "sku": v_sku})
         db.add(var)
         db.flush()
         if v.stock_quantity > 0:
@@ -634,9 +695,13 @@ def admin_add_variant(
 
 
 class VariantUpdateIn(BaseModel):
+    sku: Optional[str] = None
+    size: Optional[str] = None
+    colour_name: Optional[str] = None
     mrp_paise: Optional[int] = Field(default=None, ge=0)
     selling_price_paise: Optional[int] = Field(default=None, ge=0)
     cost_price_paise: Optional[int] = Field(default=None, ge=0)
+    stock_quantity: Optional[int] = Field(default=None, ge=0)
     colour_hex: Optional[str] = None
     low_stock_threshold: Optional[int] = Field(default=None, ge=0)
     is_available: Optional[bool] = None
@@ -654,11 +719,72 @@ def admin_update_variant(
     if not var:
         raise HTTPException(status_code=404, detail="Variant not found.")
     updates = payload.model_dump(exclude_unset=True)
+    if "stock_quantity" in updates and updates["stock_quantity"] is not None:
+        new_stock = updates.pop("stock_quantity")
+        delta = new_stock - (var.stock_quantity or 0)
+        if delta != 0:
+            adjust_variant_stock(
+                db=db,
+                variant=var,
+                quantity_delta=delta,
+                transaction_type="adjustment",
+                notes="Updated stock from product editor",
+                performed_by=actor.id,
+            )
     for k, v in updates.items():
         setattr(var, k, v)
-    record_audit_log(db, actor.id, "variant_update", "product_variant", var.id, updates, request)
+    record_audit_log(db, actor.id, "variant_update", "product_variant", var.id, payload.model_dump(exclude_unset=True), request)
     db.commit()
-    return {"id": var.id, "selling_price_paise": var.selling_price_paise, "is_available": var.is_available}
+    return {
+        "id": var.id,
+        "sku": var.sku,
+        "size": var.size,
+        "colour_name": var.colour_name,
+        "colour_hex": var.colour_hex,
+        "mrp_paise": var.mrp_paise,
+        "selling_price_paise": var.selling_price_paise,
+        "cost_price_paise": var.cost_price_paise,
+        "stock_quantity": var.stock_quantity,
+        "available_stock": var.available_stock,
+        "is_available": var.is_available,
+    }
+
+
+@router.delete("/variants/{variant_id}")
+def admin_delete_variant(
+    variant_id: str,
+    request: Request,
+    actor: User = Depends(require_permission("products:write")),
+    db: Session = Depends(get_db),
+):
+    var = db.query(ProductVariant).filter(ProductVariant.id == variant_id).first()
+    if not var:
+        raise HTTPException(status_code=404, detail="Variant not found.")
+    db.delete(var)
+    record_audit_log(db, actor.id, "variant_delete", "product_variant", variant_id, request=request)
+    db.commit()
+    return {"message": "Variant deleted."}
+
+
+@router.delete("/products/{product_id}/images/{image_id}")
+def admin_delete_product_image(
+    product_id: str,
+    image_id: str,
+    request: Request,
+    actor: User = Depends(require_permission("media:write")),
+    db: Session = Depends(get_db),
+):
+    img = (
+        db.query(ProductImage)
+        .filter(ProductImage.id == image_id, ProductImage.product_id == product_id)
+        .first()
+    )
+    if not img:
+        raise HTTPException(status_code=404, detail="Image not found.")
+    db.delete(img)
+    record_audit_log(db, actor.id, "product_image_delete", "product_image", image_id, request=request)
+    db.commit()
+    return {"message": "Image removed."}
 
 
 # Product Image Upload + Automatic Real AI Colour Extraction

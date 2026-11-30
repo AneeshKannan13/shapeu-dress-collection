@@ -1,3 +1,5 @@
+import os
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
@@ -13,8 +15,7 @@ from app.services.audit import ensure_default_roles
 settings = get_settings()
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
+def _bootstrap_database():
     Path(settings.LOCAL_STORAGE_PATH).mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
@@ -25,9 +26,11 @@ async def lifespan(_app: FastAPI):
             from app.models.models import Role, User, UserRole
 
             admin_email = settings.BOOTSTRAP_ADMIN_EMAIL.lower().strip()
+            deterministic_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"shapeu-admin:{admin_email}"))
             admin_user = db.query(User).filter(User.email == admin_email).first()
             if not admin_user:
                 admin_user = User(
+                    id=deterministic_id,
                     email=admin_email,
                     full_name=settings.BOOTSTRAP_ADMIN_NAME,
                     password_hash=hash_password(settings.BOOTSTRAP_ADMIN_PASSWORD),
@@ -58,7 +61,17 @@ async def lifespan(_app: FastAPI):
                 seed_demo()
     finally:
         db.close()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    _bootstrap_database()
     yield
+
+
+# Ensure DB & bootstrap admin exist on Vercel serverless cold starts
+if os.getenv("VERCEL") == "1":
+    _bootstrap_database()
 
 
 app = FastAPI(

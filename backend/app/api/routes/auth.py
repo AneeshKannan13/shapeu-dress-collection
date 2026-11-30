@@ -109,7 +109,7 @@ def _serialize_user(user: User) -> dict:
 
 def _issue_session(db: Session, user: User, request: Request, response: Response) -> dict:
     roles = user.role_names
-    access_token = create_access_token(subject=user.id, roles=roles)
+    access_token = create_access_token(subject=user.id, roles=roles, extra={"email": user.email})
     raw_refresh = create_refresh_token_raw()
     refresh_obj = RefreshToken(
         user_id=user.id,
