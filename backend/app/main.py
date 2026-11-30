@@ -20,6 +20,37 @@ async def lifespan(_app: FastAPI):
     db = SessionLocal()
     try:
         ensure_default_roles(db)
+        if settings.BOOTSTRAP_ADMIN_EMAIL and settings.BOOTSTRAP_ADMIN_PASSWORD:
+            from app.core.security import hash_password
+            from app.models.models import Role, User, UserRole
+
+            admin_email = settings.BOOTSTRAP_ADMIN_EMAIL.lower().strip()
+            admin_user = db.query(User).filter(User.email == admin_email).first()
+            if not admin_user:
+                admin_user = User(
+                    email=admin_email,
+                    full_name=settings.BOOTSTRAP_ADMIN_NAME,
+                    password_hash=hash_password(settings.BOOTSTRAP_ADMIN_PASSWORD),
+                    is_active=True,
+                    is_email_verified=True,
+                )
+                db.add(admin_user)
+                db.flush()
+            else:
+                admin_user.password_hash = hash_password(settings.BOOTSTRAP_ADMIN_PASSWORD)
+                admin_user.is_active = True
+
+            super_role = db.query(Role).filter(Role.name == "Super Admin").first()
+            if super_role:
+                linked = (
+                    db.query(UserRole)
+                    .filter(UserRole.user_id == admin_user.id, UserRole.role_id == super_role.id)
+                    .first()
+                )
+                if not linked:
+                    db.add(UserRole(user_id=admin_user.id, role_id=super_role.id))
+            db.commit()
+
         if settings.AUTO_SEED_DEMO:
             from app.models.models import Product
             if db.query(Product).count() == 0:

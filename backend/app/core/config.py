@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     AI_SERVICE_URL: str = ""
     ALLOWED_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
     AUTO_SEED_DEMO: bool = _IS_VERCEL
+    BOOTSTRAP_ADMIN_EMAIL: str = ""
+    BOOTSTRAP_ADMIN_PASSWORD: str = ""
+    BOOTSTRAP_ADMIN_NAME: str = "SHAPE U Super Admin"
 
     DATABASE_URL: str = "sqlite:////tmp/shapeu.db" if _IS_VERCEL else "sqlite:///./shapeu_local.db"
 
