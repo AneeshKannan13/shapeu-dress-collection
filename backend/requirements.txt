@@ -16,5 +16,3 @@ opencv-python-headless==4.11.0.86
 psycopg[binary]==3.2.6
 redis==5.2.1
 boto3==1.37.11
-pytest==8.3.5
-pytest-asyncio==0.25.3

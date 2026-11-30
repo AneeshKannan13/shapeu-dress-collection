@@ -22,21 +22,33 @@ from app.models.models import (
     ProductVariant,
 )
 
-# Ensure repo root is importable for shared ai_service engine
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
-from ai_service.app.colour_science import (  # noqa: E402
-    build_product_colour_recommendations,
-    evaluate_product_for_customer,
-    generate_personal_colour_palette,
-    hex_to_rgb,
-    rgb_to_hsv,
-    rgb_to_lab,
-    classify_colour_temperature,
-)
-from ai_service.app.engine import analyze_ephemeral_selfie, analyze_garment_image  # noqa: E402
+try:
+    # Prefer repo-root ai_service when present (monorepo / local dev)
+    _REPO_ROOT = Path(__file__).resolve().parents[3]
+    if str(_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT))
+    from ai_service.app.colour_science import (  # noqa: E402
+        build_product_colour_recommendations,
+        evaluate_product_for_customer,
+        generate_personal_colour_palette,
+        hex_to_rgb,
+        rgb_to_hsv,
+        rgb_to_lab,
+        classify_colour_temperature,
+    )
+    from ai_service.app.engine import analyze_ephemeral_selfie, analyze_garment_image  # noqa: E402
+except ImportError:
+    # Self-contained fallback when backend/ is deployed as an isolated service root (e.g. Vercel Services)
+    from app.services.colour_engine.colour_science import (  # noqa: E402
+        build_product_colour_recommendations,
+        evaluate_product_for_customer,
+        generate_personal_colour_palette,
+        hex_to_rgb,
+        rgb_to_hsv,
+        rgb_to_lab,
+        classify_colour_temperature,
+    )
+    from app.services.colour_engine.engine import analyze_ephemeral_selfie, analyze_garment_image  # noqa: E402
 
 settings = get_settings()
 

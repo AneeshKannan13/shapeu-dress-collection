@@ -1,21 +1,25 @@
+import os
 from functools import lru_cache
 from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_IS_VERCEL = os.getenv("VERCEL") == "1"
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     APP_NAME: str = "SHAPE U – Dress Collection"
-    APP_ENV: str = "development"
+    APP_ENV: str = "production" if _IS_VERCEL else "development"
     DEBUG: bool = False
     SECRET_KEY: str = "dev-only-change-in-production-shapeu-secret-key-64chars"
     FRONTEND_URL: str = "http://localhost:3000"
     BACKEND_URL: str = "http://localhost:8000"
     AI_SERVICE_URL: str = ""
     ALLOWED_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
+    AUTO_SEED_DEMO: bool = _IS_VERCEL
 
-    DATABASE_URL: str = "sqlite:///./shapeu_local.db"
+    DATABASE_URL: str = "sqlite:////tmp/shapeu.db" if _IS_VERCEL else "sqlite:///./shapeu_local.db"
 
     REDIS_URL: str = "redis://localhost:6379/0"
     AI_ASYNC_ENABLED: bool = False
@@ -23,7 +27,7 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 14
-    COOKIE_SECURE: bool = False
+    COOKIE_SECURE: bool = _IS_VERCEL
     COOKIE_SAMESITE: str = "lax"
     CSRF_SECRET: str = "dev-csrf-secret-change-in-production"
     RATE_LIMIT_PER_MINUTE: int = 180
@@ -34,8 +38,8 @@ class Settings(BaseSettings):
     OTP_API_KEY: str = ""
 
     STORAGE_BACKEND: str = "local"  # local | s3
-    LOCAL_STORAGE_PATH: str = "./storage/uploads"
-    PUBLIC_STORAGE_BASE_URL: str = "http://localhost:8000/media"
+    LOCAL_STORAGE_PATH: str = "/tmp/shapeu_uploads" if _IS_VERCEL else "./storage/uploads"
+    PUBLIC_STORAGE_BASE_URL: str = "/media" if _IS_VERCEL else "http://localhost:8000/media"
     S3_BUCKET_NAME: str = ""
     S3_REGION: str = "ap-south-1"
     S3_ENDPOINT_URL: str = ""

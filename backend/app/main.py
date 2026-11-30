@@ -15,13 +15,18 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    Path(settings.LOCAL_STORAGE_PATH).mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
         ensure_default_roles(db)
+        if settings.AUTO_SEED_DEMO:
+            from app.models.models import Product
+            if db.query(Product).count() == 0:
+                from scripts.seed_demo import seed_demo
+                seed_demo()
     finally:
         db.close()
-    Path(settings.LOCAL_STORAGE_PATH).mkdir(parents=True, exist_ok=True)
     yield
 
 

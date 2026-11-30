@@ -1,8 +1,18 @@
 export const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8000/api/v1";
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ||
+  (typeof window !== "undefined" &&
+  window.location.hostname !== "localhost" &&
+  window.location.hostname !== "127.0.0.1"
+    ? "/api/v1"
+    : "http://localhost:8000/api/v1");
 
 export const MEDIA_BASE =
-  process.env.NEXT_PUBLIC_MEDIA_URL?.replace(/\/$/, "") || "http://localhost:8000/media";
+  process.env.NEXT_PUBLIC_MEDIA_URL?.replace(/\/$/, "") ||
+  (typeof window !== "undefined" &&
+  window.location.hostname !== "localhost" &&
+  window.location.hostname !== "127.0.0.1"
+    ? "/media"
+    : "http://localhost:8000/media");
 
 export function formatINR(paise: number): string {
   const inr = (paise || 0) / 100;
