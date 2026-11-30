@@ -3,6 +3,11 @@
 @tailwind utilities;
 
 :root {
+  --font-cormorant: "Cormorant Garamond", Georgia, serif;
+  --font-playfair: "Playfair Display", Georgia, serif;
+  --font-dm-sans: "DM Sans", system-ui, sans-serif;
+  --font-manrope: "Manrope", system-ui, sans-serif;
+  --font-noto-tamil: "Noto Sans Tamil", sans-serif;
   --color-obsidian: #141414;
   --color-champagne: #B89B5E;
   --color-ivory: #FAF7F0;
