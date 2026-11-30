@@ -877,10 +877,16 @@ async def admin_upload_product_image(
         raise HTTPException(status_code=404, detail="Product not found.")
 
     url, key, width, height, cleaned_bytes = await save_validated_image(file, folder="products")
-    if is_primary:
-        db.query(ProductImage).filter(ProductImage.product_id == product_id).update({"is_primary": False})
-
     order_idx = db.query(func.count(ProductImage.id)).filter(ProductImage.product_id == product_id).scalar() or 0
+    if is_primary:
+        db.query(ProductImage).filter(ProductImage.product_id == product_id).update(
+            {
+                "is_primary": False,
+                "display_order": ProductImage.display_order + 1,
+            },
+            synchronize_session=False,
+        )
+
     img = ProductImage(
         product_id=product_id,
         variant_id=variant_id,
@@ -889,7 +895,7 @@ async def admin_upload_product_image(
         alt_text=alt_text or prod.name,
         view_type=view_type,
         colour_name=colour_name,
-        display_order=int(order_idx),
+        display_order=0 if is_primary else int(order_idx),
         is_primary=is_primary or order_idx == 0,
         width=width,
         height=height,

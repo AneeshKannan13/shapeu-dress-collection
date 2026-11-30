@@ -10,8 +10,11 @@ export interface DemoLookCard {
   undertoneBadgeTa: string;
   undertoneBadgeEn: string;
   bestDepthsTa: string;
+  bestDepthsEn: string;
   jewelleryTa: string;
+  jewelleryEn: string;
   explanationTa: string;
+  explanationEn: string;
   shopQuery: string;
 }
 
@@ -204,9 +207,13 @@ export const COLOUR_DEMO_LOOKS: DemoLookCard[] = [
     undertoneBadgeTa: "குளிர்ந்த & சமநிலை அண்டர்டோன்",
     undertoneBadgeEn: "Cool & Neutral Undertones",
     bestDepthsTa: "அனைத்து சரும நிறங்களுக்கும் — வெளிர் நிறத்தில் மென்மையாகவும், ஆழமான நிறத்தில் பிரகாசமாகவும் தோன்றும்",
+    bestDepthsEn: "Soft harmony on Fair/Light depths; luminous contrast on Tan/Deep skin tones",
     jewelleryTa: "வெள்ளி & முத்து நகைகள் · ஐவரி ஜுத்தி",
+    jewelleryEn: "Silver & Pearl jewellery · Ivory juttis",
     explanationTa:
       "மென்மையான லாவெண்டர் நிறம் குளிர்ந்த மற்றும் சமநிலை சருமத் தன்மையுடன் இயல்பாகப் பொருந்தி, அமைதியான மற்றும் நேர்த்தியான தோற்றத்தைத் தரும்.",
+    explanationEn:
+      "Soft Lavender harmonises effortlessly with Cool and Neutral undertones, creating a refined, airy boutique look for daytime and festive wear.",
     shopQuery: "Lavender",
   },
   {
@@ -221,9 +228,13 @@ export const COLOUR_DEMO_LOOKS: DemoLookCard[] = [
     undertoneBadgeTa: "வெப்பமான அண்டர்டோன்",
     undertoneBadgeEn: "Warm Undertones",
     bestDepthsTa: "நடுத்தர, கோதுமை மற்றும் ஆழமான சரும நிறங்களில் இயற்கையான பொலிவைத் தரும்",
+    bestDepthsEn: "Natural warmth across Medium, Tan, and Deep skin depths",
     jewelleryTa: "பழமையான தங்க ஜிமிக்கி · டான் காலணி",
+    jewelleryEn: "Antique Gold jhumkas · Tan sandals",
     explanationTa:
       "மண் சாயல் கொண்ட டெரகோட்டா நிறம் வெப்பமான சரும அண்டர்டோனில் உள்ள பொன்னிறப் பிரகாசத்தை அழகாக வெளிப்படுத்தும்.",
+    explanationEn:
+      "Earthy Terracotta brings out golden warmth in Warm undertones and pairs seamlessly with antique gold accessories.",
     shopQuery: "Terracotta",
   },
   {
@@ -238,9 +249,13 @@ export const COLOUR_DEMO_LOOKS: DemoLookCard[] = [
     undertoneBadgeTa: "ஆலிவ் & ஆழமான சரும நிறம்",
     undertoneBadgeEn: "Olive & Rich Undertones",
     bestDepthsTa: "ஆலிவ், கோதுமை, ஆழமான மற்றும் அடர் சரும நிறங்களுக்கு மிக நேர்த்தியான ரத்தின நிறம்",
+    bestDepthsEn: "Striking jewel-tone balance across Olive, Tan, Deep, and Very Deep tones",
     jewelleryTa: "ஷாம்பெயின் கோல்டு · பேஜ் ஹீல்ஸ்",
+    jewelleryEn: "Champagne Gold accents · Beige heels",
     explanationTa:
       "ஆழமான மரகதப் பச்சை நிறம் ஆலிவ் மற்றும் சமநிலை அண்டர்டோன்களுடன் சேரும்போது பண்டிகை மற்றும் மாலை நேரங்களுக்குக் கம்பீரமான தோற்றத்தை அளிக்கும்.",
+    explanationEn:
+      "Rich Emerald Green complements Olive and Neutral undertones beautifully, offering poised presence for evening and festive gatherings.",
     shopQuery: "Emerald",
   },
   {
@@ -255,9 +270,13 @@ export const COLOUR_DEMO_LOOKS: DemoLookCard[] = [
     undertoneBadgeTa: "சமநிலை அண்டர்டோன் (அனைவருக்கும் ஏற்றது)",
     undertoneBadgeEn: "Neutral & Versatile All-Tone Pick",
     bestDepthsTa: "வெளிர் முதல் அடர் வரை அனைத்து சரும நிறங்களுக்கும் இணக்கமான நிறம்",
+    bestDepthsEn: "Universally balanced from Fair through Very Deep skin depths",
     jewelleryTa: "முத்து & ரோஸ் கோல்டு · ஷாம்பெயின் ஹீல்ஸ்",
+    jewelleryEn: "Pearl & Rose Gold · Champagne heels",
     explanationTa:
       "டஸ்டி ரோஸ் ஒரு சமநிலை நிறம் என்பதால், எந்த அண்டர்டோனாக இருந்தாலும் மென்மையான மற்றும் நவீன புட்டிக் அழகை எளிதாகத் தரும்.",
+    explanationEn:
+      "Dusty Rose sits cleanly between warm and cool tones, delivering effortless editorial elegance across every skin undertone.",
     shopQuery: "Dusty Rose",
   },
 ];

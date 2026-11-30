@@ -157,12 +157,12 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Visual Editorial Demo Outfit Guide (Tamil + Visual Reference) */}
+            {/* Visual Editorial Demo Outfit Guide (Switches cleanly between EN and Tamil) */}
             <div className="lg:col-span-6">
               <div className="border border-champagne/40 p-5 sm:p-6 bg-[#1B1A18] space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="font-tamil text-xs text-champagne font-medium">
-                    உதாரண உடை படங்கள் · Visual Undertone Guide
+                  <p className={`text-xs text-champagne font-medium ${lang === "ta" ? "font-tamil" : "font-ui uppercase tracking-[0.16em] text-[10px]"}`}>
+                    {lang === "ta" ? "உதாரண உடை படங்கள்" : "Visual Undertone Outfit Guide"}
                   </p>
                   <span className="font-ui text-[10px] uppercase tracking-wider text-beige/60">
                     CIELAB AI
@@ -178,7 +178,7 @@ export default function HomePage() {
                       <div className="relative aspect-[3/4] overflow-hidden border border-ivory/20 bg-obsidian">
                         <img
                           src={look.image}
-                          alt={look.outfitTitleTa}
+                          alt={lang === "ta" ? look.outfitTitleTa : look.outfitTitleEn}
                           loading="lazy"
                           className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                         />
@@ -187,19 +187,21 @@ export default function HomePage() {
                           style={{ backgroundColor: look.swatchHex }}
                         />
                       </div>
-                      <div className="font-tamil">
+                      <div className={lang === "ta" ? "font-tamil" : ""}>
                         <p className="text-[11px] font-medium text-ivory truncate">
-                          {look.colourTa}
+                          {lang === "ta" ? look.colourTa : look.colourEn}
                         </p>
                         <p className="text-[10px] text-beige/70 truncate">
-                          {look.undertoneBadgeTa}
+                          {lang === "ta" ? look.undertoneBadgeTa : look.undertoneBadgeEn}
                         </p>
                       </div>
                     </Link>
                   ))}
                 </div>
-                <p className="font-tamil text-xs text-beige/80 border-t border-champagne/25 pt-3.5 leading-relaxed">
-                  உங்கள் சரும நிறம் மற்றும் அண்டர்டோனுக்குப் பொருந்தும் ஆடை நிறங்களையும் நகைகளையும் தமிழ் வழிகாட்டுதலுடன் உதாரணப் படங்கள் மூலம் எளிதில் அறிந்து கொள்ளலாம்.
+                <p className={`text-xs text-beige/80 border-t border-champagne/25 pt-3.5 leading-relaxed ${lang === "ta" ? "font-tamil" : ""}`}>
+                  {lang === "ta"
+                    ? "உங்கள் சரும நிறம் மற்றும் அண்டர்டோனுக்குப் பொருந்தும் ஆடை நிறங்களையும் நகைகளையும் உதாரணப் படங்கள் மூலம் எளிதில் அறிந்து கொள்ளலாம்."
+                    : "Every garment is analysed via computer vision in CIELAB colour space for transparent undertone & jewellery styling guidance—never beauty scores."}
                 </p>
               </div>
             </div>

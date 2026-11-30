@@ -26,12 +26,20 @@ const SKIN_TONES = [
   { name: "Very Deep", swatch: "#3A312A", mst: 9 },
 ];
 
-const UNDERTONES = ["Warm", "Cool", "Neutral", "Olive", "Unsure"];
+const UNDERTONES: { key: string; hintEn: string }[] = [
+  { key: "Warm", hintEn: "Golden, yellow, or peachy natural undertone" },
+  { key: "Cool", hintEn: "Pink, rosy, or subtle bluish natural undertone" },
+  { key: "Neutral", hintEn: "Balanced blend of both warm and cool tones" },
+  { key: "Olive", hintEn: "Muted green-golden or earthy natural cast" },
+  { key: "Unsure", hintEn: "Versatile suggestions that flatter across undertones" },
+];
+
 const CONTRASTS = [
   { key: "Soft", desc: "Tonal, gentle transitions close to your natural depth." },
   { key: "Balanced", desc: "Poised contrast suitable for day-to-evening dressing." },
   { key: "Bold", desc: "Crisp, striking separation between garment and skin depth." },
 ];
+
 const FAV_COLOURS = [
   "Soft Lavender",
   "Dusty Rose",
@@ -44,6 +52,7 @@ const FAV_COLOURS = [
   "Sage Green",
   "Ivory",
 ];
+
 const STYLES = [
   { en: "Minimal Editorial", ta: "எளிமையான நவீன உடை" },
   { en: "Festive Traditional", ta: "பண்டிகை பாரம்பரியம்" },
@@ -53,7 +62,9 @@ const STYLES = [
 ];
 
 export default function ColourStudioPage() {
-  const { refreshColourProfile } = useStore();
+  const { lang, refreshColourProfile } = useStore();
+  const isTa = lang === "ta";
+
   const [method, setMethod] = useState<"manual" | "photo">("manual");
   const [skinTone, setSkinTone] = useState("Medium");
   const [undertone, setUndertone] = useState("Neutral");
@@ -113,7 +124,9 @@ export default function ColourStudioPage() {
     if (!file) return;
     if (!consentChecked) {
       setSelfieError(
-        "புகைப்படம் பதிவேற்றுவதற்கு முன் சம்மதப் பெட்டியைத் தேர்ந்தெடுக்கவும். (Please confirm explicit consent before uploading.)"
+        isTa
+          ? "புகைப்படம் பதிவேற்றுவதற்கு முன் சம்மதப் பெட்டியைத் தேர்ந்தெடுக்கவும்."
+          : "Please review and check the explicit consent confirmation before uploading."
       );
       return;
     }
@@ -134,7 +147,9 @@ export default function ColourStudioPage() {
     } catch (err: any) {
       setSelfieError(
         err.message ||
-          "புகைப்படத்தைச் செயலாக்க முடியவில்லை. கீழே நேரடியாகத் தேர்ந்தெடுக்கவும்."
+          (isTa
+            ? "புகைப்படத்தைச் செயலாக்க முடியவில்லை. கீழே நேரடியாகத் தேர்ந்தெடுக்கவும்."
+            : "Could not process photo. Please use manual selection instead.")
       );
     } finally {
       setAnalyzingSelfie(false);
@@ -166,9 +181,16 @@ export default function ColourStudioPage() {
         metadata: { skin_tone: skinTone, undertone, contrast },
       });
       await refreshColourProfile();
-      setStatusMsg("உங்கள் தனிப்பட்ட SHAPE U நிறப் பரிந்துரைகள் புதுப்பிக்கப்பட்டன!");
+      setStatusMsg(
+        isTa
+          ? "உங்கள் தனிப்பட்ட SHAPE U நிறப் பரிந்துரைகள் புதுப்பிக்கப்பட்டன!"
+          : "Your personal SHAPE U colour palette has been updated."
+      );
     } catch (err: any) {
-      setStatusMsg(err.message || "நிறப் பட்டியலை உருவாக்க முடியவில்லை.");
+      setStatusMsg(
+        err.message ||
+          (isTa ? "நிறப் பட்டியலை உருவாக்க முடியவில்லை." : "Unable to generate palette.")
+      );
     } finally {
       setSaving(false);
     }
@@ -177,43 +199,55 @@ export default function ColourStudioPage() {
   const palette = savedProfile?.recommended_palette;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12 space-y-12">
-      {/* Editorial Intro (Tamil + English) */}
+    <div
+      className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12 space-y-12 ${
+        isTa ? "font-tamil" : ""
+      }`}
+    >
+      {/* Editorial Intro (Switches between EN and Tamil via top language switcher) */}
       <header className="max-w-3xl space-y-3 border-b border-champagne/30 pb-7">
         <p className="font-ui text-[11px] uppercase tracking-[0.22em] text-champagne flex items-center gap-2">
-          <Palette className="w-4 h-4" /> SHAPE U AI நிற ஆலோசனை மையம் · AI Colour Studio
+          <Palette className="w-4 h-4" />{" "}
+          {isTa ? "SHAPE U AI நிற ஆலோசனை மையம்" : "SHAPE U Personal AI Colour Studio"}
         </p>
-        <h1 className="font-tamil text-3xl sm:text-5xl font-semibold text-obsidian leading-tight">
-          உங்கள் நிறம். உங்கள் தன்னம்பிக்கை.
+        <h1
+          className={
+            isTa
+              ? "text-3xl sm:text-5xl font-semibold text-obsidian leading-tight"
+              : "font-display text-5xl sm:text-6xl text-obsidian leading-tight"
+          }
+        >
+          {isTa ? "உங்கள் நிறம். உங்கள் தன்னம்பிக்கை." : "Your Colours. Your Confidence."}
         </h1>
-        <p className="font-display text-2xl sm:text-3xl text-muted">
-          Your Colours. Your Confidence.
-        </p>
-        <p className="font-tamil text-sm sm:text-base text-ink leading-relaxed">
-          உங்கள் சரும நிறம் (Skin Tone) மற்றும் அண்டர்டோனுக்கு (Undertone) அழகாகப் பொருந்தும் ஆடை
-          நிறங்களை எளிதாக அறிந்து கொள்ளுங்கள். கீழே உள்ள உதாரண உடை படங்களைப் பார்த்து, உங்களுக்குப்
-          பிடித்த நிறத் தேர்வை எளிதில் புரிந்து கொள்ளலாம்.
-        </p>
-        <p className="text-xs text-muted">
-          இவை விருப்பமான ஃபேஷன் ஆலோசனைகள் மட்டுமே — எந்த சரும நிறத்துக்கும் எந்த வரம்பும் இல்லை.
-          (Optional styling guidance only; never rankings or beauty scores.)
+        <p className="text-sm sm:text-base text-muted leading-relaxed">
+          {isTa
+            ? "உங்கள் சரும நிறம் மற்றும் அண்டர்டோனுக்கு அழகாகப் பொருந்தும் ஆடை நிறங்களை எளிதாக அறிந்து கொள்ளுங்கள். கீழே உள்ள உதாரண உடை படங்களைப் பார்த்து, உங்களுக்குப் பிடித்த நிறத் தேர்வை எளிதில் புரிந்து கொள்ளலாம்."
+            : "Explore shades that harmonise with your undertone and preferred contrast. Browse the visual outfit lookbook below to see how colours and jewellery pair naturally. Recommendations are optional fashion styling guidance—never rankings or beauty scores."}
         </p>
       </header>
 
-      {/* Visual Demo Outfit Lookbook Guide — Helps customers immediately understand colour pairing */}
+      {/* Visual Demo Outfit Lookbook Guide */}
       <section className="space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-          <div className="space-y-1">
-            <p className="font-ui text-[11px] uppercase tracking-[0.2em] text-champagne">
-              உதாரண உடை படங்கள் · Visual Outfit Demo Guide
-            </p>
-            <h2 className="font-tamil text-2xl sm:text-3xl font-semibold text-obsidian">
-              எந்த நிறம் எப்படி இருக்கும்? — நேரில் பார்த்துப் புரிந்துகொள்ளுங்கள்
-            </h2>
-            <p className="font-tamil text-xs sm:text-sm text-muted">
-              ஒவ்வொரு உதாரணப் படத்தையும் தொட்டால், அந்த அண்டர்டோன் தானாகவே கீழே தேர்ந்தெடுக்கப்படும்.
-            </p>
-          </div>
+        <div className="space-y-1">
+          <p className="font-ui text-[11px] uppercase tracking-[0.2em] text-champagne">
+            {isTa ? "உதாரண உடை படங்கள்" : "Visual Outfit Demo Guide"}
+          </p>
+          <h2
+            className={
+              isTa
+                ? "text-2xl sm:text-3xl font-semibold text-obsidian"
+                : "font-display text-3xl sm:text-4xl text-obsidian"
+            }
+          >
+            {isTa
+              ? "எந்த நிறம் எப்படி இருக்கும்? — நேரில் பார்த்துப் புரிந்துகொள்ளுங்கள்"
+              : "See How Shades & Undertones Pair in Real Outfits"}
+          </h2>
+          <p className="text-xs sm:text-sm text-muted">
+            {isTa
+              ? "ஒவ்வொரு உதாரணப் படத்தையும் தொட்டால், அந்த அண்டர்டோன் தானாகவே கீழே தேர்ந்தெடுக்கப்படும்."
+              : "Click any outfit look below to automatically select that undertone in your personal palette builder."}
+          </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -237,53 +271,60 @@ export default function ColourStudioPage() {
                 <div className="relative aspect-[3/4] overflow-hidden bg-ivory">
                   <img
                     src={look.image}
-                    alt={`${look.outfitTitleTa} - ${look.outfitTitleEn}`}
+                    alt={isTa ? look.outfitTitleTa : look.outfitTitleEn}
                     loading="lazy"
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
-                  <div className="absolute top-3 left-3 flex items-center gap-1.5 bg-obsidian/85 text-ivory px-2.5 py-1 text-[11px] font-tamil">
+                  <div className="absolute top-3 left-3 flex items-center gap-1.5 bg-obsidian/85 text-ivory px-2.5 py-1 text-[11px]">
                     <span
                       className="w-3 h-3 border border-ivory/50 shrink-0"
                       style={{ backgroundColor: look.swatchHex }}
                     />
-                    <span>{look.colourTa}</span>
+                    <span>{isTa ? look.colourTa : look.colourEn}</span>
                   </div>
                   {isActive && (
-                    <span className="absolute top-3 right-3 bg-champagne text-obsidian px-2 py-0.5 text-[10px] font-tamil font-semibold">
-                      தேர்ந்தெடுக்கப்பட்டது
+                    <span className="absolute top-3 right-3 bg-champagne text-obsidian px-2 py-0.5 text-[10px] font-ui uppercase tracking-wider font-semibold">
+                      {isTa ? "தேர்ந்தெடுக்கப்பட்டது" : "Selected"}
                     </span>
                   )}
                 </div>
 
-                <div className="p-4 flex-1 flex flex-col justify-between space-y-3 font-tamil">
+                <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
                   <div className="space-y-1.5">
-                    <p className="text-[11px] font-semibold text-champagne">
-                      {look.undertoneBadgeTa}
+                    <p className="text-[11px] font-ui uppercase tracking-wider font-semibold text-champagne">
+                      {isTa ? look.undertoneBadgeTa : look.undertoneBadgeEn}
                     </p>
                     <h3 className="text-sm font-semibold text-obsidian leading-snug">
-                      {look.outfitTitleTa}
+                      {isTa ? look.outfitTitleTa : look.outfitTitleEn}
                     </h3>
-                    <p className="text-[11px] text-muted font-sans">{look.outfitTitleEn}</p>
-                    <p className="text-xs text-ink leading-relaxed pt-1">{look.explanationTa}</p>
+                    <p className="text-xs text-ink leading-relaxed pt-1">
+                      {isTa ? look.explanationTa : look.explanationEn}
+                    </p>
                   </div>
 
                   <div className="space-y-1.5 pt-2.5 border-t border-beige text-[11px]">
                     <p className="text-muted">
-                      <span className="text-obsidian font-medium">சரும நிறம்:</span> {look.bestDepthsTa}
+                      <span className="text-obsidian font-medium">
+                        {isTa ? "சரும நிறம்:" : "Skin Depth:"}
+                      </span>{" "}
+                      {isTa ? look.bestDepthsTa : look.bestDepthsEn}
                     </p>
                     <p className="text-muted">
-                      <span className="text-obsidian font-medium">பொருந்தும் நகை:</span> {look.jewelleryTa}
+                      <span className="text-obsidian font-medium">
+                        {isTa ? "பொருந்தும் நகை:" : "Jewellery:"}
+                      </span>{" "}
+                      {isTa ? look.jewelleryTa : look.jewelleryEn}
                     </p>
                     <div className="pt-2 flex items-center justify-between gap-2">
                       <span className="text-[11px] text-obsidian underline">
-                        இந்த அண்டர்டோனைத் தேர்வு செய்
+                        {isTa ? "இந்த அண்டர்டோனைத் தேர்வு செய்" : "Use this undertone"}
                       </span>
                       <Link
                         href={`/shop?colour=${encodeURIComponent(look.shopQuery)}`}
                         onClick={(e) => e.stopPropagation()}
                         className="text-[11px] text-champagne hover:text-obsidian font-medium"
                       >
-                        உடைகள் பார் →
+                        {isTa ? "உடைகள் பார் →" : "Shop Shade →"}
                       </Link>
                     </div>
                   </div>
@@ -299,41 +340,66 @@ export default function ColourStudioPage() {
         <button
           type="button"
           onClick={() => setMethod("manual")}
-          className={`inline-flex items-center gap-2 px-5 py-3 border font-tamil text-xs sm:text-sm ${
+          className={`inline-flex items-center gap-2 px-5 py-3 border text-xs ${
+            isTa ? "" : "font-ui uppercase tracking-[0.16em]"
+          } ${
             method === "manual"
               ? "bg-obsidian text-ivory border-obsidian"
               : "bg-white text-ink border-beige hover:border-champagne"
           }`}
         >
-          <Sliders className="w-4 h-4" /> முறை 1: நேரடி நிறத் தேர்வு (Manual Selection)
+          <Sliders className="w-4 h-4" />{" "}
+          {isTa ? "முறை 1: நேரடி நிறத் தேர்வு" : "Method 1: Manual Colour Selection"}
         </button>
         <button
           type="button"
           onClick={() => setMethod("photo")}
-          className={`inline-flex items-center gap-2 px-5 py-3 border font-tamil text-xs sm:text-sm ${
+          className={`inline-flex items-center gap-2 px-5 py-3 border text-xs ${
+            isTa ? "" : "font-ui uppercase tracking-[0.16em]"
+          } ${
             method === "photo"
               ? "bg-obsidian text-ivory border-obsidian"
               : "bg-white text-ink border-beige hover:border-champagne"
           }`}
         >
-          <Camera className="w-4 h-4" /> முறை 2: புகைப்படம் மூலம் நிறக் கணிப்பு (Photo Assist)
+          <Camera className="w-4 h-4" />{" "}
+          {isTa
+            ? "முறை 2: புகைப்படம் மூலம் நிறக் கணிப்பு"
+            : "Method 2: Optional Photo-Assisted Estimate"}
         </button>
       </div>
 
       {/* Method 2 Panel: Ephemeral Consent-Gated Selfie Analysis */}
       {method === "photo" && (
-        <section className="bg-white border border-champagne/50 p-5 sm:p-8 space-y-5 font-tamil">
+        <section className="bg-white border border-champagne/50 p-5 sm:p-8 space-y-5">
           <div className="flex items-start gap-3">
             <ShieldCheck className="w-5 h-5 text-champagne shrink-0 mt-0.5" />
             <div className="space-y-2 text-sm">
-              <h2 className="text-xl sm:text-2xl font-semibold text-obsidian">
-                பாதுகாப்பான தற்காலிக புகைப்பட நிறப் பகுப்பாய்வு
+              <h2
+                className={
+                  isTa ? "text-xl sm:text-2xl font-semibold text-obsidian" : "font-display text-2xl text-obsidian"
+                }
+              >
+                {isTa
+                  ? "பாதுகாப்பான தற்காலிக புகைப்பட நிறப் பகுப்பாய்வு"
+                  : "Privacy-First Temporary Photo Colour Sampling"}
               </h2>
               <ul className="list-disc pl-5 text-xs text-muted space-y-1.5">
-                <li>இது முற்றிலும் விருப்பத் தேர்வு மட்டுமே — புகைப்படம் இல்லாமலும் நிற ஆலோசனையைப் பயன்படுத்தலாம்.</li>
-                <li>உங்கள் புகைப்படம் தற்காலிக நினைவகத்தில் மட்டுமே பகுப்பாய்வு செய்யப்பட்டு உடனடியாக அழிக்கப்படும்.</li>
-                <li>எந்தப் புகைப்படமும் சேமிக்கப்படாது; முக அடையாளம் (Facial Recognition) செய்யப்படாது.</li>
-                <li>வெளிச்சம் மற்றும் கேமரா மாறுபாட்டால் நிறம் சிறிது மாறலாம் — கீழே நீங்களே எளிதில் மாற்றிக்கொள்ளலாம்.</li>
+                {isTa ? (
+                  <>
+                    <li>இது முற்றிலும் விருப்பத் தேர்வு மட்டுமே — புகைப்படம் இல்லாமலும் நிற ஆலோசனையைப் பயன்படுத்தலாம்.</li>
+                    <li>உங்கள் புகைப்படம் தற்காலிக நினைவகத்தில் மட்டுமே பகுப்பாய்வு செய்யப்பட்டு உடனடியாக அழிக்கப்படும்.</li>
+                    <li>எந்தப் புகைப்படமும் சேமிக்கப்படாது; முக அடையாளம் (Facial Recognition) செய்யப்படாது.</li>
+                    <li>வெளிச்சம் மற்றும் கேமரா மாறுபாட்டால் நிறம் சிறிது மாறலாம் — கீழே நீங்களே எளிதில் மாற்றிக்கொள்ளலாம்.</li>
+                  </>
+                ) : (
+                  <>
+                    <li>Completely optional—you can use the entire website and Colour Studio without uploading a photo.</li>
+                    <li>Your image is processed strictly in temporary memory and discarded immediately after colour sampling.</li>
+                    <li>No photos are saved, and we never perform facial recognition or infer ethnicity, race, identity, or attractiveness.</li>
+                    <li>Lighting, camera white balance, and makeup can shift colours; you can review and manually edit any result below.</li>
+                  </>
+                )}
               </ul>
             </div>
           </div>
@@ -346,19 +412,26 @@ export default function ColourStudioPage() {
               className="mt-0.5"
             />
             <span>
-              நிற ஆலோசனைக்காக மட்டும் எனது புகைப்படத்தை தற்காலிகமாகப் பகுப்பாய்வு செய்ய முழு சம்மதம் அளிக்கிறேன்.
-              (I consent to temporary in-memory colour sampling.)
+              {isTa
+                ? "நிற ஆலோசனைக்காக மட்டும் எனது புகைப்படத்தை தற்காலிகமாகப் பகுப்பாய்வு செய்ய முழு சம்மதம் அளிக்கிறேன்."
+                : "I explicitly consent to temporary in-memory colour sampling of my uploaded photo for optional fashion styling suggestions."}
             </span>
           </label>
 
           <div className="flex flex-wrap items-center gap-4">
             <label
-              className={`btn-primary cursor-pointer font-tamil tracking-normal normal-case text-xs ${
-                !consentChecked || analyzingSelfie ? "opacity-50 pointer-events-none" : ""
-              }`}
+              className={`btn-primary cursor-pointer ${
+                isTa ? "normal-case tracking-normal text-xs" : ""
+              } ${!consentChecked || analyzingSelfie ? "opacity-50 pointer-events-none" : ""}`}
             >
               <Camera className="w-4 h-4" />
-              {analyzingSelfie ? "நிறத்தைக் கணிக்கிறது..." : "புகைப்படம் பதிவேற்றுக (Max 5 MB)"}
+              {analyzingSelfie
+                ? isTa
+                  ? "நிறத்தைக் கணிக்கிறது..."
+                  : "Sampling Colours..."
+                : isTa
+                ? "புகைப்படம் பதிவேற்றுக (Max 5 MB)"
+                : "Upload Photo (Max 5 MB)"}
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
@@ -372,7 +445,7 @@ export default function ColourStudioPage() {
               onClick={() => setMethod("manual")}
               className="text-xs text-muted underline"
             >
-              புகைப்படம் வேண்டாம் — நேரடியாகத் தேர்வு செய்
+              {isTa ? "புகைப்படம் வேண்டாம் — நேரடியாகத் தேர்வு செய்" : "Skip photo and select manually"}
             </button>
           </div>
 
@@ -386,7 +459,11 @@ export default function ColourStudioPage() {
                   className="h-full w-1/3 bg-champagne"
                 />
               </div>
-              <p className="text-xs text-muted">நிறத் தன்மையைத் தற்காலிகமாகப் பகுப்பாய்வு செய்கிறது...</p>
+              <p className="text-xs text-muted">
+                {isTa
+                  ? "நிறத் தன்மையைத் தற்காலிகமாகப் பகுப்பாய்வு செய்கிறது..."
+                  : "Analysing colour tones in temporary memory..."}
+              </p>
             </div>
           )}
 
@@ -401,71 +478,74 @@ export default function ColourStudioPage() {
                 />
                 <div>
                   <p className="font-semibold text-obsidian">
-                    கணிக்கப்பட்ட நிறம்:{" "}
-                    {SKIN_TONE_TA[selfieResult.approximate_skin_tone]?.labelTa || selfieResult.approximate_skin_tone}{" "}
-                    ({selfieResult.approximate_skin_tone}) ·{" "}
-                    {UNDERTONE_TA[selfieResult.approximate_undertone]?.labelTa || selfieResult.approximate_undertone}
+                    {isTa
+                      ? `கணிக்கப்பட்ட நிறம்: ${SKIN_TONE_TA[selfieResult.approximate_skin_tone]?.labelTa || selfieResult.approximate_skin_tone} · ${UNDERTONE_TA[selfieResult.approximate_undertone]?.labelTa || selfieResult.approximate_undertone}`
+                      : `Starting Estimate: ${selfieResult.approximate_skin_tone} depth · ${selfieResult.approximate_undertone} undertone`}
                   </p>
-                  <p className="text-muted">உங்கள் புகைப்படம் உடனடியாக நீக்கப்பட்டது.</p>
+                  <p className="text-muted">
+                    {isTa
+                      ? "உங்கள் புகைப்படம் உடனடியாக நீக்கப்பட்டது."
+                      : selfieResult.privacy_notice}
+                  </p>
                 </div>
               </div>
               <p className="text-obsidian font-medium">
-                கீழே உள்ள படிவத்தில் உங்கள் விருப்பப்படி சரிபார்த்து, &quot;எனது நிறப் பட்டியலை உருவாக்கு&quot; பொத்தானை அழுத்தவும்.
+                {isTa
+                  ? 'கீழே உள்ள படிவத்தில் உங்கள் விருப்பப்படி சரிபார்த்து, "எனது நிறப் பட்டியலை உருவாக்கு" பொத்தானை அழுத்தவும்.'
+                  : "Review or manually refine your selections in the form below, then generate your palette."}
               </p>
             </div>
           )}
         </section>
       )}
 
-      {/* Profile Builder Form (Tamil + English) */}
+      {/* Profile Builder Form */}
       <form
         onSubmit={handleSaveProfile}
-        className="bg-white border border-beige p-5 sm:p-8 space-y-8 font-tamil"
+        className="bg-white border border-beige p-5 sm:p-8 space-y-8"
       >
         {/* 1. Skin Tone Depth */}
         <div className="space-y-3">
-          <label className="block text-sm font-semibold text-obsidian">
-            1. உங்கள் சரும நிறத்தைத் தேர்ந்தெடுக்கவும்{" "}
-            <span className="font-ui text-[11px] uppercase tracking-wider text-muted font-normal">
-              (Skin Tone Depth)
-            </span>
+          <label
+            className={`block text-obsidian ${
+              isTa ? "text-sm font-semibold" : "font-ui text-xs uppercase tracking-[0.18em]"
+            }`}
+          >
+            {isTa ? "1. உங்கள் சரும நிறத்தைத் தேர்ந்தெடுக்கவும்" : "1. Approximate Skin Tone Depth"}
           </label>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-            {SKIN_TONES.map((st) => {
-              const ta = SKIN_TONE_TA[st.name];
-              return (
-                <button
-                  key={st.name}
-                  type="button"
-                  onClick={() => setSkinTone(st.name)}
-                  className={`p-3 border text-left transition-colors ${
-                    skinTone === st.name
-                      ? "border-obsidian bg-ivory ring-1 ring-champagne"
-                      : "border-beige bg-white hover:border-champagne"
-                  }`}
-                >
-                  <div
-                    className="w-full h-10 border border-obsidian/10 mb-2"
-                    style={{ backgroundColor: st.swatch }}
-                  />
-                  <span className="block text-xs font-semibold text-obsidian">
-                    {ta?.labelTa || st.name}
-                  </span>
-                  <span className="block text-[10px] font-ui text-muted uppercase">{st.name}</span>
-                </button>
-              );
-            })}
+            {SKIN_TONES.map((st) => (
+              <button
+                key={st.name}
+                type="button"
+                onClick={() => setSkinTone(st.name)}
+                className={`p-3 border text-left transition-colors ${
+                  skinTone === st.name
+                    ? "border-obsidian bg-ivory ring-1 ring-champagne"
+                    : "border-beige bg-white hover:border-champagne"
+                }`}
+              >
+                <div
+                  className="w-full h-10 border border-obsidian/10 mb-2"
+                  style={{ backgroundColor: st.swatch }}
+                />
+                <span className="block text-xs font-semibold text-obsidian">
+                  {isTa ? SKIN_TONE_TA[st.name]?.labelTa || st.name : st.name}
+                </span>
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* 2. Undertone + Simple Tamil Quiz */}
+        {/* 2. Undertone + Optional Questionnaire */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="block text-sm font-semibold text-obsidian">
-              2. உங்கள் சரும அண்டர்டோன்{" "}
-              <span className="font-ui text-[11px] uppercase tracking-wider text-muted font-normal">
-                (Skin Undertone)
-              </span>
+            <label
+              className={`block text-obsidian ${
+                isTa ? "text-sm font-semibold" : "font-ui text-xs uppercase tracking-[0.18em]"
+              }`}
+            >
+              {isTa ? "2. உங்கள் சரும அண்டர்டோன்" : "2. Skin Undertone"}
             </label>
             <button
               type="button"
@@ -473,87 +553,92 @@ export default function ColourStudioPage() {
               className="text-xs text-champagne underline font-medium"
             >
               {showQuiz
-                ? "வழிகாட்டியை மறை"
-                : "உங்கள் அண்டர்டோன் தெரியவில்லையா? 2 எளிய கேள்விகள் மூலம் அறிக"}
+                ? isTa
+                  ? "வழிகாட்டியை மறை"
+                  : "Hide Undertone Guide"
+                : isTa
+                ? "உங்கள் அண்டர்டோன் தெரியவில்லையா? 2 எளிய கேள்விகள் மூலம் அறிக"
+                : "Not sure? Take a 2-step undertone check"}
             </button>
           </div>
 
           {showQuiz && (
             <div className="bg-ivory border border-champagne/40 p-4 space-y-3 text-xs">
-              <p className="font-semibold text-obsidian">எளிய அண்டர்டோன் கண்டறியும் வழிகாட்டி</p>
+              <p className="font-semibold text-obsidian">
+                {isTa ? "எளிய அண்டர்டோன் கண்டறியும் வழிகாட்டி" : "Quick Optional Undertone Helper"}
+              </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <p className="text-muted mb-1">
-                    பகல் வெளிச்சத்தில் உங்கள் மணிக்கட்டு நரம்புகள் எந்த நிறத்தில் தெரிகின்றன?
+                    {isTa
+                      ? "பகல் வெளிச்சத்தில் உங்கள் மணிக்கட்டு நரம்புகள் எந்த நிறத்தில் தெரிகின்றன?"
+                      : "In daylight, wrist veins appear mostly:"}
                   </p>
                   <select
                     value={quizVein}
                     onChange={(e) => setQuizVein(e.target.value)}
                     className="input-editorial text-xs"
                   >
-                    <option value="">தேர்ந்தெடுக்கவும்...</option>
-                    <option value="green">பச்சை நிறம் போல (வெப்பமான / Warm)</option>
-                    <option value="blue">நீலம் அல்லது ஊதா போல (குளிர்ந்த / Cool)</option>
-                    <option value="both">இரண்டும் கலந்த நிறம் (சமநிலை / Neutral)</option>
-                    <option value="olive">மென் பச்சை-சாம்பல் நிறம் (ஆலிவ் / Olive)</option>
-                    <option value="unsure">தெளிவாகத் தெரியவில்லை (Unsure)</option>
+                    <option value="">{isTa ? "தேர்ந்தெடுக்கவும்..." : "Choose..."}</option>
+                    <option value="green">{isTa ? "பச்சை நிறம் போல (வெப்பமான)" : "Greenish / Warm"}</option>
+                    <option value="blue">{isTa ? "நீலம் அல்லது ஊதா போல (குளிர்ந்த)" : "Blue or Purplish / Cool"}</option>
+                    <option value="both">{isTa ? "இரண்டும் கலந்த நிறம் (சமநிலை)" : "A mix of both / Neutral"}</option>
+                    <option value="olive">{isTa ? "மென் பச்சை-சாம்பல் நிறம் (ஆலிவ்)" : "Muted green-grey / Olive"}</option>
+                    <option value="unsure">{isTa ? "தெளிவாகத் தெரியவில்லை" : "Hard to tell / Unsure"}</option>
                   </select>
                 </div>
                 <div>
-                  <p className="text-muted mb-1">எந்த நகை உங்களுக்கு இயல்பாக அழகாகப் பொருந்தும்?</p>
+                  <p className="text-muted mb-1">
+                    {isTa
+                      ? "எந்த நகை உங்களுக்கு இயல்பாக அழகாகப் பொருந்தும்?"
+                      : "Which jewellery finish usually feels effortless?"}
+                  </p>
                   <select
                     value={quizMetal}
                     onChange={(e) => setQuizMetal(e.target.value)}
                     className="input-editorial text-xs"
                   >
-                    <option value="">தேர்ந்தெடுக்கவும்...</option>
-                    <option value="gold">மஞ்சள் / பழமையான தங்க நகைகள் (Gold)</option>
-                    <option value="silver">வெள்ளி அல்லது முத்து நகைகள் (Silver / Pearl)</option>
-                    <option value="both">தங்கம், வெள்ளி இரண்டும் பொருந்தும்</option>
-                    <option value="unsure">உறுதியாகத் தெரியவில்லை</option>
+                    <option value="">{isTa ? "தேர்ந்தெடுக்கவும்..." : "Choose..."}</option>
+                    <option value="gold">{isTa ? "மஞ்சள் / பழமையான தங்க நகைகள்" : "Yellow or Antique Gold"}</option>
+                    <option value="silver">{isTa ? "வெள்ளி அல்லது முத்து நகைகள்" : "Silver or Pearl"}</option>
+                    <option value="both">{isTa ? "தங்கம், வெள்ளி இரண்டும் பொருந்தும்" : "Both Gold and Silver"}</option>
+                    <option value="unsure">{isTa ? "உறுதியாகத் தெரியவில்லை" : "Unsure"}</option>
                   </select>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={applyQuizEstimate}
-                className="btn-outline py-2 px-4 text-xs font-tamil normal-case tracking-normal"
+                className={`btn-outline py-2 px-4 ${isTa ? "text-xs normal-case tracking-normal" : "text-[10px]"}`}
               >
-                கணிப்பைப் பயன்படுத்து
+                {isTa ? "கணிப்பைப் பயன்படுத்து" : "Apply Suggestion"}
               </button>
             </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
             {UNDERTONES.map((ut) => {
-              const info = UNDERTONE_TA[ut];
+              const info = UNDERTONE_TA[ut.key];
               return (
                 <button
-                  key={ut}
+                  key={ut.key}
                   type="button"
-                  onClick={() => setUndertone(ut)}
+                  onClick={() => setUndertone(ut.key)}
                   className={`p-3 border text-left transition-colors space-y-1 ${
-                    undertone === ut
+                    undertone === ut.key
                       ? "bg-obsidian text-ivory border-obsidian"
                       : "bg-white text-ink border-beige hover:border-champagne"
                   }`}
                 >
                   <p className="text-xs font-semibold">
-                    {info?.labelTa || ut}
-                  </p>
-                  <p
-                    className={`text-[10px] font-ui uppercase tracking-wider ${
-                      undertone === ut ? "text-champagne" : "text-muted"
-                    }`}
-                  >
-                    {ut}
+                    {isTa ? info?.labelTa || ut.key : ut.key}
                   </p>
                   <p
                     className={`text-[11px] leading-snug ${
-                      undertone === ut ? "text-beige/80" : "text-muted"
+                      undertone === ut.key ? "text-beige/80" : "text-muted"
                     }`}
                   >
-                    {info?.hintTa}
+                    {isTa ? info?.hintTa : ut.hintEn}
                   </p>
                 </button>
               );
@@ -563,11 +648,12 @@ export default function ColourStudioPage() {
 
         {/* 3. Contrast Preference */}
         <div className="space-y-3">
-          <label className="block text-sm font-semibold text-obsidian">
-            3. உங்களுக்குப் பிடித்த நிற முரண்{" "}
-            <span className="font-ui text-[11px] uppercase tracking-wider text-muted font-normal">
-              (Preferred Colour Contrast)
-            </span>
+          <label
+            className={`block text-obsidian ${
+              isTa ? "text-sm font-semibold" : "font-ui text-xs uppercase tracking-[0.18em]"
+            }`}
+          >
+            {isTa ? "3. உங்களுக்குப் பிடித்த நிற முரண்" : "3. Preferred Colour Contrast"}
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {CONTRASTS.map((c) => {
@@ -584,12 +670,11 @@ export default function ColourStudioPage() {
                   }`}
                 >
                   <p className="text-xs text-obsidian font-semibold">
-                    {ctTa?.labelTa || c.key}{" "}
-                    <span className="font-ui text-[10px] uppercase text-muted font-normal">
-                      ({c.key})
-                    </span>
+                    {isTa ? ctTa?.labelTa || c.key : `${c.key} Contrast`}
                   </p>
-                  <p className="text-xs text-muted leading-relaxed">{ctTa?.descTa || c.desc}</p>
+                  <p className="text-xs text-muted leading-relaxed">
+                    {isTa ? ctTa?.descTa || c.desc : c.desc}
+                  </p>
                 </button>
               );
             })}
@@ -599,9 +684,12 @@ export default function ColourStudioPage() {
         {/* 4. Favourite Colours & Styles */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="space-y-2.5">
-            <label className="block text-sm font-semibold text-obsidian">
-              4. உங்களுக்குப் பிடித்த நிறங்கள்{" "}
-              <span className="text-xs text-muted font-normal">(விருப்பம்)</span>
+            <label
+              className={`block text-obsidian ${
+                isTa ? "text-sm font-semibold" : "font-ui text-xs uppercase tracking-[0.18em]"
+              }`}
+            >
+              {isTa ? "4. உங்களுக்குப் பிடித்த நிறங்கள் (விருப்பம்)" : "4. Favourite Colours (Optional)"}
             </label>
             <div className="flex flex-wrap gap-2">
               {FAV_COLOURS.map((col) => {
@@ -617,7 +705,8 @@ export default function ColourStudioPage() {
                         : "bg-white text-ink border-beige hover:border-champagne"
                     }`}
                   >
-                    {selected && <Check className="w-3 h-3" />} {translateColourNameTa(col)}
+                    {selected && <Check className="w-3 h-3" />}{" "}
+                    {isTa ? translateColourNameTa(col) : col}
                   </button>
                 );
               })}
@@ -625,9 +714,12 @@ export default function ColourStudioPage() {
           </div>
 
           <div className="space-y-2.5">
-            <label className="block text-sm font-semibold text-obsidian">
-              5. விருப்பமான உடை வகை{" "}
-              <span className="text-xs text-muted font-normal">(விருப்பம்)</span>
+            <label
+              className={`block text-obsidian ${
+                isTa ? "text-sm font-semibold" : "font-ui text-xs uppercase tracking-[0.18em]"
+              }`}
+            >
+              {isTa ? "5. விருப்பமான உடை வகை (விருப்பம்)" : "5. Preferred Fashion Style (Optional)"}
             </label>
             <div className="flex flex-wrap gap-2">
               {STYLES.map((st) => {
@@ -643,7 +735,7 @@ export default function ColourStudioPage() {
                         : "bg-white text-ink border-beige hover:border-champagne"
                     }`}
                   >
-                    {selected && <Check className="w-3 h-3" />} {st.ta}
+                    {selected && <Check className="w-3 h-3" />} {isTa ? st.ta : st.en}
                   </button>
                 );
               })}
@@ -655,50 +747,63 @@ export default function ColourStudioPage() {
           <button
             type="submit"
             disabled={saving}
-            className="btn-primary font-tamil normal-case tracking-normal text-sm"
+            className={`btn-primary ${isTa ? "normal-case tracking-normal text-sm" : ""}`}
           >
             <Sparkles className="w-4 h-4" />
-            {saving ? "உங்கள் நிறப் பட்டியல் தயாராகிறது..." : "எனது நிறப் பட்டியலை உருவாக்கு"}
+            {saving
+              ? isTa
+                ? "உங்கள் நிறப் பட்டியல் தயாராகிறது..."
+                : "Generating Palette..."
+              : isTa
+              ? "எனது நிறப் பட்டியலை உருவாக்கு"
+              : "Generate My Personal Palette"}
           </button>
           {statusMsg && <span className="text-xs text-ink font-medium">{statusMsg}</span>}
         </div>
       </form>
 
-      {/* Personal Colour Palette Sequential Reveal (Tamil + Visual Reference) */}
+      {/* Personal Colour Palette Reveal */}
       {palette && (
         <section className="space-y-10">
-          <div className="bg-obsidian text-ivory border border-champagne/50 p-6 sm:p-10 space-y-8 font-tamil">
+          <div className="bg-obsidian text-ivory border border-champagne/50 p-6 sm:p-10 space-y-8">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-champagne/25 pb-6">
               <div className="space-y-2">
                 <p className="font-ui text-[11px] uppercase tracking-[0.2em] text-champagne">
-                  உங்கள் தனிப்பட்ட நிறப் பட்டியல் · Your Personalised Palette
+                  {isTa ? "உங்கள் தனிப்பட்ட நிறப் பட்டியல்" : "Your Personalised Palette"}
                 </p>
-                <h2 className="text-2xl sm:text-3xl font-semibold">
-                  {SKIN_TONE_TA[palette.skin_tone]?.labelTa || palette.skin_tone} ·{" "}
-                  {UNDERTONE_TA[palette.undertone]?.labelTa || palette.undertone} ·{" "}
-                  {CONTRAST_TA[palette.contrast_preference]?.labelTa || palette.contrast_preference}
+                <h2
+                  className={
+                    isTa ? "text-2xl sm:text-3xl font-semibold" : "font-editorial text-3xl sm:text-4xl"
+                  }
+                >
+                  {isTa
+                    ? `${SKIN_TONE_TA[palette.skin_tone]?.labelTa || palette.skin_tone} · ${UNDERTONE_TA[palette.undertone]?.labelTa || palette.undertone} · ${CONTRAST_TA[palette.contrast_preference]?.labelTa || palette.contrast_preference}`
+                    : `${palette.skin_tone} Depth · ${palette.undertone} Undertone · ${palette.contrast_preference} Contrast`}
                 </h2>
                 <p className="text-sm text-beige/90 max-w-2xl leading-relaxed">
-                  {buildTamilPaletteNote(
-                    palette.skin_tone,
-                    palette.undertone,
-                    palette.contrast_preference
-                  )}
+                  {isTa
+                    ? buildTamilPaletteNote(
+                        palette.skin_tone,
+                        palette.undertone,
+                        palette.contrast_preference
+                      )
+                    : palette.styling_note}
                 </p>
               </div>
               <Link
                 href="/shop?my_palette=true"
-                className="bg-champagne text-obsidian font-tamil font-semibold text-xs sm:text-sm px-6 py-3.5 hover:bg-ivory transition-colors shrink-0 text-center"
+                className={`bg-champagne text-obsidian font-semibold px-6 py-3.5 hover:bg-ivory transition-colors shrink-0 text-center ${
+                  isTa ? "text-xs sm:text-sm" : "font-ui text-xs uppercase tracking-[0.18em]"
+                }`}
               >
-                எனக்குப் பொருந்தும் உடைகளைப் பார் →
+                {isTa ? "எனக்குப் பொருந்தும் உடைகளைப் பார் →" : "Shop Catalogue with My Palette"}
               </Link>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-              {/* Complementary Clothing Colours */}
               <div className="lg:col-span-2 space-y-3">
                 <h3 className="text-xs font-semibold text-champagne uppercase tracking-wider">
-                  உங்களுக்கு அழகாகப் பொருந்தும் ஆடை நிறங்கள் (Complementary Shades)
+                  {isTa ? "உங்களுக்கு அழகாகப் பொருந்தும் ஆடை நிறங்கள்" : "Complementary Clothing Shades"}
                 </h3>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   {(palette.complementary_clothing_colours || []).map((c: any, idx: number) => (
@@ -715,20 +820,19 @@ export default function ColourStudioPage() {
                       />
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-ivory truncate">
-                          {translateColourNameTa(c.name)}
+                          {isTa ? translateColourNameTa(c.name) : c.name}
                         </p>
-                        <p className="text-[10px] font-ui text-beige/65 truncate">{c.name}</p>
+                        <p className="text-[10px] font-ui text-beige/65 truncate">{c.hex}</p>
                       </div>
                     </motion.div>
                   ))}
                 </div>
               </div>
 
-              {/* Neutrals & Jewellery */}
               <div className="space-y-6">
                 <div className="space-y-2.5">
-                  <h3 className="text-xs font-semibold text-champagne">
-                    எப்போதும் பொருந்தும் அடிப்படை நிறங்கள் (Neutrals)
+                  <h3 className="text-xs font-semibold text-champagne uppercase tracking-wider">
+                    {isTa ? "எப்போதும் பொருந்தும் அடிப்படை நிறங்கள்" : "Neutral Essentials"}
                   </h3>
                   <div className="flex flex-wrap gap-2">
                     {(palette.neutral_suggestions || []).map((n: any) => (
@@ -740,19 +844,19 @@ export default function ColourStudioPage() {
                           className="w-3.5 h-3.5 border border-ivory/30"
                           style={{ backgroundColor: n.hex }}
                         />
-                        {translateColourNameTa(n.name)}
+                        {isTa ? translateColourNameTa(n.name) : n.name}
                       </span>
                     ))}
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <h3 className="text-xs font-semibold text-champagne">
-                    பொருந்தும் நகை வகைகள் (Jewellery Finishes)
+                  <h3 className="text-xs font-semibold text-champagne uppercase tracking-wider">
+                    {isTa ? "பொருந்தும் நகை வகைகள்" : "Jewellery Finishes"}
                   </h3>
                   <p className="text-sm text-beige leading-relaxed">
                     {(palette.jewellery_suggestions || [])
-                      .map((j: string) => translateTermTa(j))
+                      .map((j: string) => (isTa ? translateTermTa(j) : j))
                       .join(" · ")}
                   </p>
                 </div>
@@ -760,23 +864,28 @@ export default function ColourStudioPage() {
             </div>
           </div>
 
-          {/* Recommended SHAPE U Products */}
           {recommendedProducts.length > 0 && (
             <div className="space-y-6">
               <div className="flex flex-wrap items-end justify-between gap-3">
-                <div className="font-tamil">
+                <div>
                   <p className="font-ui text-[11px] uppercase tracking-[0.2em] text-champagne">
-                    உங்களுக்காகத் தேர்ந்தெடுக்கப்பட்டவை
+                    {isTa ? "உங்களுக்காகத் தேர்ந்தெடுக்கப்பட்டவை" : "Curated For Your Profile"}
                   </p>
-                  <h2 className="text-2xl sm:text-3xl font-semibold text-obsidian mt-1">
-                    உங்களுக்குப் பொருந்தும் SHAPE U உடைகள்
+                  <h2
+                    className={
+                      isTa
+                        ? "text-2xl sm:text-3xl font-semibold text-obsidian mt-1"
+                        : "font-display text-4xl text-obsidian mt-1"
+                    }
+                  >
+                    {isTa ? "உங்களுக்குப் பொருந்தும் SHAPE U உடைகள்" : "Recommended SHAPE U Pieces"}
                   </h2>
                 </div>
                 <Link
                   href="/shop?my_palette=true"
-                  className="font-tamil text-xs text-obsidian border-b border-champagne pb-0.5"
+                  className="text-xs text-obsidian border-b border-champagne pb-0.5 font-ui uppercase tracking-wider"
                 >
-                  அனைத்தையும் பார்க்க →
+                  {isTa ? "அனைத்தையும் பார்க்க →" : "Explore All Matches"}
                 </Link>
               </div>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">

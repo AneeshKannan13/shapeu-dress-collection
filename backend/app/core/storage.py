@@ -61,6 +61,21 @@ async def save_validated_image(file: UploadFile, folder: str = "products") -> Tu
     filename = f"{uuid.uuid4().hex}.{ext}"
     storage_key = f"{folder}/{filename}"
 
+    # Prefer Vercel Blob for permanent global CDN image storage when configured
+    if os.getenv("BLOB_READ_WRITE_TOKEN"):
+        from vercel import blob as vercel_blob
+
+        uploaded = await vercel_blob.put_blob(
+            storage_key,
+            cleaned_bytes,
+            access="public",
+            content_type="image/webp",
+            add_random_suffix=False,
+            allow_overwrite=True,
+            cache_control_max_age=31536000,
+        )
+        return uploaded.url, storage_key, width, height, cleaned_bytes
+
     if settings.STORAGE_BACKEND == "s3" and settings.S3_BUCKET_NAME:
         import boto3
 
@@ -93,6 +108,12 @@ def read_stored_image_bytes(storage_key_or_url: str) -> bytes:
     """Loads stored image bytes for internal AI processing."""
     if not storage_key_or_url:
         raise ValueError("Empty image reference")
+    if storage_key_or_url.startswith("http://") or storage_key_or_url.startswith("https://"):
+        import httpx
+
+        resp = httpx.get(storage_key_or_url, timeout=15.0)
+        resp.raise_for_status()
+        return resp.content
     base = Path(settings.LOCAL_STORAGE_PATH).resolve()
     key = storage_key_or_url
     if "/media/" in key:

@@ -66,6 +66,7 @@ export async function apiFetch<T = any>(
   }
 
   const res = await fetch(`${API_BASE}${path}`, {
+    cache: "no-store",
     ...options,
     headers,
     credentials: "include",

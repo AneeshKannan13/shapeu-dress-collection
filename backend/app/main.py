@@ -2,11 +2,14 @@ import os
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+import anyio
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.routes import admin, analytics, auth, cart_checkout, catalog, colour_studio
+from app.core.blob_db_sync import is_blob_db_sync_enabled, pull_db_if_newer, push_db_snapshot
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.middleware import InMemoryRateLimitMiddleware, SecurityHeadersMiddleware
@@ -17,8 +20,10 @@ settings = get_settings()
 
 def _bootstrap_database():
     Path(settings.LOCAL_STORAGE_PATH).mkdir(parents=True, exist_ok=True)
+    pulled_existing = pull_db_if_newer(force=True)
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
+    seeded_fresh = False
     try:
         ensure_default_roles(db)
         if settings.BOOTSTRAP_ADMIN_EMAIL and settings.BOOTSTRAP_ADMIN_PASSWORD:
@@ -59,8 +64,12 @@ def _bootstrap_database():
             if db.query(Product).count() == 0:
                 from scripts.seed_demo import seed_demo
                 seed_demo()
+                seeded_fresh = True
     finally:
         db.close()
+
+    if seeded_fresh or (not pulled_existing and is_blob_db_sync_enabled()):
+        push_db_snapshot()
 
 
 @asynccontextmanager
@@ -84,6 +93,40 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+class BlobDBSyncAndCacheMiddleware(BaseHTTPMiddleware):
+    """Keeps SQLite consistent across Vercel serverless containers and prevents stale API caching."""
+
+    SKIP_PUSH_SUFFIXES = (
+        "/ai/preview-colour",
+        "/colour-studio/selfie-analyze",
+        "/analytics/events",
+        "/auth/login",
+    )
+
+    async def dispatch(self, request: Request, call_next):
+        path = request.url.path
+        is_api = path.startswith("/api/v1/")
+        is_write = request.method in ("POST", "PATCH", "PUT", "DELETE")
+
+        if is_api and is_blob_db_sync_enabled():
+            await anyio.to_thread.run_sync(pull_db_if_newer, is_write)
+
+        response = await call_next(request)
+
+        if is_api:
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            if (
+                is_write
+                and response.status_code < 400
+                and is_blob_db_sync_enabled()
+                and not any(path.endswith(s) for s in self.SKIP_PUSH_SUFFIXES)
+            ):
+                await anyio.to_thread.run_sync(push_db_snapshot)
+
+        return response
+
+
+app.add_middleware(BlobDBSyncAndCacheMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(InMemoryRateLimitMiddleware, max_requests_per_minute=settings.RATE_LIMIT_PER_MINUTE)
 app.add_middleware(

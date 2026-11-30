@@ -65,8 +65,8 @@ def serialize_product_summary(
             seen_colours[v.colour_name] = v.colour_hex or "#B89B5E"
 
     images = sorted(product.images or [], key=lambda i: (not i.is_primary, i.display_order))
-    front_img = next((i.url for i in images if i.view_type == "front"), images[0].url if images else None)
-    back_img = next((i.url for i in images if i.view_type == "back"), images[1].url if len(images) > 1 else front_img)
+    front_img = images[0].url if images else None
+    back_img = next((i.url for i in images[1:] if i.view_type == "back"), images[1].url if len(images) > 1 else front_img)
 
     ai = _latest_approved_ai(product)
     personal_match = None
