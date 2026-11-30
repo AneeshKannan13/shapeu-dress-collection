@@ -19,6 +19,7 @@ function AccountContent() {
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [authMsg, setAuthMsg] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
   const [providers, setProviders] = useState<any>({});
 
   const [tab, setTab] = useState(initialTab);
@@ -60,34 +61,37 @@ function AccountContent() {
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthMsg(null);
+    setAuthBusy(true);
     try {
       if (authMode === "login") {
         const res = await apiFetch<any>("/auth/login", {
           method: "POST",
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ email: email.trim(), password }),
         });
         setStoredTokens(res.access_token, res.refresh_token);
-        await refreshUser();
-        const me = await apiFetch<any>("/auth/me").catch(() => null);
+        const me = await refreshUser();
         if (me?.is_admin) {
           router.replace("/admin/dashboard");
+          return;
         }
       } else if (authMode === "register") {
         const res = await apiFetch<any>("/auth/register", {
           method: "POST",
-          body: JSON.stringify({ email, password, full_name: fullName, phone: phone || null }),
+          body: JSON.stringify({ email: email.trim(), password, full_name: fullName, phone: phone || null }),
         });
         setStoredTokens(res.access_token, res.refresh_token);
         await refreshUser();
       } else {
         const res = await apiFetch<any>("/auth/password-reset/request", {
           method: "POST",
-          body: JSON.stringify({ email }),
+          body: JSON.stringify({ email: email.trim() }),
         });
         setAuthMsg(res.message);
       }
     } catch (err: any) {
       setAuthMsg(err.message || "Authentication failed.");
+    } finally {
+      setAuthBusy(false);
     }
   };
 
@@ -198,8 +202,10 @@ function AccountContent() {
                 className="input-editorial"
               />
             )}
-            <button type="submit" className="btn-primary w-full">
-              {authMode === "login"
+            <button type="submit" disabled={authBusy} className="btn-primary w-full">
+              {authBusy
+                ? "Please wait..."
+                : authMode === "login"
                 ? "Sign In"
                 : authMode === "register"
                 ? "Register"

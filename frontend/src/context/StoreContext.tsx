@@ -43,7 +43,8 @@ interface StoreContextValue {
   setLang: (l: Lang) => void;
   t: (key: string) => string;
   user: AuthUser | null;
-  refreshUser: () => Promise<void>;
+  authReady: boolean;
+  refreshUser: () => Promise<AuthUser | null>;
   logout: () => Promise<void>;
   cart: CartSummary | null;
   refreshCart: () => Promise<void>;
@@ -64,6 +65,7 @@ const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>("en");
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
   const [cart, setCart] = useState<CartSummary | null>(null);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [colourProfile, setColourProfile] = useState<any | null>(null);
@@ -125,18 +127,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const refreshUser = useCallback(async () => {
+  const refreshUser = useCallback(async (): Promise<AuthUser | null> => {
     if (!getStoredAccessToken()) {
       setUser(null);
-      return;
+      setAuthReady(true);
+      return null;
     }
     try {
       const me = await apiFetch<AuthUser>("/auth/me");
       setUser(me);
       await refreshWishlist();
+      return me;
     } catch {
       setStoredTokens(null, null);
       setUser(null);
+      return null;
+    } finally {
+      setAuthReady(true);
     }
   }, [refreshWishlist]);
 
@@ -211,6 +218,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setLang,
         t,
         user,
+        authReady,
         refreshUser,
         logout,
         cart,

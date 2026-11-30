@@ -63,8 +63,7 @@ interface DraftVariant {
 
 export default function AdminDashboardPage() {
   const router = useRouter();
-  const { user, logout } = useStore();
-  const [authChecked, setAuthChecked] = useState(false);
+  const { user, authReady, logout } = useStore();
   const [tab, setTab] = useState<AdminTab>("products");
 
   // Data stores
@@ -142,17 +141,12 @@ export default function AdminDashboardPage() {
     setTimeout(() => setToast(null), 5000);
   };
 
-  // Auth gate: redirect unauthenticated visitors back to /admin login page
+  // Auth gate: wait until auth session finishes checking before redirecting
   useEffect(() => {
-    const timer = setTimeout(() => setAuthChecked(true), 450);
-    return () => clearTimeout(timer);
-  }, []);
-
-  useEffect(() => {
-    if (authChecked && (!user || !user.is_admin)) {
+    if (authReady && (!user || !user.is_admin)) {
       router.replace("/admin");
     }
-  }, [authChecked, user, router]);
+  }, [authReady, user, router]);
 
   const loadTabData = useCallback(async () => {
     if (!user?.is_admin) return;
