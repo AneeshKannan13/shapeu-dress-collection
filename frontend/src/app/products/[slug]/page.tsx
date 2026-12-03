@@ -187,14 +187,14 @@ export default function ProductDetailPage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-16">
+    <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-10 pb-28 lg:pb-12 space-y-10 sm:space-y-16">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
 
       {/* Breadcrumbs */}
-      <nav aria-label="Breadcrumb" className="text-xs font-ui uppercase tracking-[0.16em] text-muted flex flex-wrap gap-2">
+      <nav aria-label="Breadcrumb" className="text-[11px] sm:text-xs font-ui uppercase tracking-[0.12em] sm:tracking-[0.16em] text-muted flex flex-wrap gap-1.5 sm:gap-2">
         <Link href="/" className="hover:text-obsidian">Home</Link>
         <span>/</span>
         <Link href="/shop" className="hover:text-obsidian">Shop</Link>
@@ -284,7 +284,7 @@ export default function ProductDetailPage() {
                 </span>
               )}
             </div>
-            <h1 className="font-display text-4xl sm:text-5xl text-obsidian leading-tight">
+            <h1 className="font-display text-3xl sm:text-5xl text-obsidian leading-tight">
               {displayName}
             </h1>
             <p className="text-xs text-muted font-ui">Product ID: {product.id.slice(0, 8).toUpperCase()}</p>
@@ -408,9 +408,9 @@ export default function ProductDetailPage() {
                     variantId: selectedVariant?.id || null,
                   })
                 }
-                className="w-full py-3.5 px-6 border border-champagne bg-ivory hover:bg-obsidian hover:text-ivory text-obsidian font-ui text-xs uppercase tracking-[0.2em] inline-flex items-center justify-center gap-2.5 transition-colors"
+                className="w-full min-h-[46px] py-3 px-4 sm:px-6 border border-champagne bg-ivory hover:bg-obsidian hover:text-ivory text-obsidian font-ui text-[11px] sm:text-xs uppercase tracking-[0.14em] sm:tracking-[0.2em] inline-flex items-center justify-center gap-2 transition-colors"
               >
-                <Sparkles className="w-4 h-4 text-champagne" /> Try It On Me · Virtual Fitting Studio
+                <Sparkles className="w-4 h-4 text-champagne shrink-0" /> Try It On Me · Virtual Fitting Studio
               </button>
             ) : (
               <div className="bg-ivory/80 border border-beige px-4 py-2.5 text-[11px] text-muted">
@@ -687,21 +687,37 @@ export default function ProductDetailPage() {
         </section>
       )}
 
-      {/* Mobile Sticky Quick Purchase Bar (sits cleanly above bottom nav on small screens) */}
-      <div className="lg:hidden fixed bottom-[57px] inset-x-0 z-30 bg-ivory/95 backdrop-blur-md border-t border-champagne/50 px-3 py-2.5 flex items-center gap-2.5 shadow-[0_-4px_14px_rgba(20,20,20,0.08)]">
-        <div className="min-w-0">
-          <p className="text-[10px] font-ui uppercase text-muted truncate">
+      {/* Mobile Sticky Quick Purchase & Try-On Bar (sits cleanly above bottom nav on small screens) */}
+      <div className="lg:hidden fixed bottom-[57px] inset-x-0 z-30 bg-ivory/95 backdrop-blur-md border-t border-champagne/50 px-3 py-2 flex items-center gap-2 shadow-[0_-4px_14px_rgba(20,20,20,0.08)]">
+        <div className="min-w-0 max-w-[92px]">
+          <p className="text-[9px] font-ui uppercase text-muted truncate">
             {selectedVariant?.colour_name} / {selectedVariant?.size}
           </p>
-          <p className="font-ui text-sm font-semibold text-obsidian">
+          <p className="font-ui text-sm font-semibold text-obsidian truncate">
             {formatINR(selectedVariant?.selling_price_paise ?? product.selling_price_paise)}
           </p>
         </div>
+        {product.virtual_tryon_eligible && (
+          <button
+            type="button"
+            onClick={() =>
+              openTryOnStudio({
+                slug: product.slug,
+                product,
+                variantId: selectedVariant?.id || null,
+              })
+            }
+            aria-label="Try It On Me"
+            className="min-h-[42px] px-2.5 border border-champagne bg-white text-obsidian font-ui text-[10px] uppercase tracking-wider inline-flex items-center gap-1 shrink-0"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-champagne" /> Try On
+          </button>
+        )}
         <button
           type="button"
           disabled={!canBuy || submitting}
           onClick={() => handleAddToBag(false)}
-          className="btn-primary flex-1 py-2.5 px-3 text-[11px]"
+          className="btn-primary flex-1 min-h-[42px] py-2.5 px-2.5 text-[10px] sm:text-[11px] tracking-[0.14em]"
         >
           {submitting ? "Adding..." : canBuy ? t("add_to_bag") : t("out_of_stock")}
         </button>
@@ -716,7 +732,7 @@ export default function ProductDetailPage() {
               metadata: { sku: selectedVariant?.sku, quantity },
             })
           }
-          className="w-11 h-10 border border-obsidian bg-white flex items-center justify-center text-obsidian shrink-0"
+          className="w-[42px] h-[42px] border border-obsidian bg-white flex items-center justify-center text-obsidian shrink-0"
         >
           <MessageCircle className="w-4 h-4" />
         </a>

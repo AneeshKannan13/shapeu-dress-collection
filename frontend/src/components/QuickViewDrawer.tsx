@@ -3,12 +3,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { X } from "lucide-react";
+import { Sparkles, X } from "lucide-react";
 import { apiFetch, formatINR, trackAnalyticsEvent } from "@/lib/api";
 import { useStore } from "@/context/StoreContext";
 
 export function QuickViewDrawer() {
-  const { quickViewSlug, setQuickViewSlug, refreshCart, triggerFlyToBag, t } = useStore();
+  const { quickViewSlug, setQuickViewSlug, refreshCart, triggerFlyToBag, openTryOnStudio, t } = useStore();
   const [product, setProduct] = useState<any | null>(null);
   const [loading, setLoading] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState<string>("");
@@ -175,19 +175,35 @@ export function QuickViewDrawer() {
                     </p>
                   )}
 
-                  <div className="space-y-2.5 pt-2">
+                  <div className="space-y-2.5 pt-2 safe-pb">
+                    {product.virtual_tryon_eligible && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickViewSlug(null);
+                          openTryOnStudio({
+                            slug: product.slug,
+                            product,
+                            variantId: selectedVariant?.id || null,
+                          });
+                        }}
+                        className="w-full min-h-[44px] py-2.5 px-4 border border-champagne bg-white hover:bg-obsidian hover:text-ivory text-obsidian font-ui text-xs uppercase tracking-[0.16em] inline-flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <Sparkles className="w-4 h-4 text-champagne" /> Try It On Me
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={!selectedVariant || !selectedVariant.is_available || adding}
                       onClick={handleAdd}
-                      className="btn-primary w-full"
+                      className="btn-primary w-full min-h-[44px]"
                     >
                       {adding ? "Adding..." : t("add_to_bag")}
                     </button>
                     <Link
                       href={`/products/${product.slug}`}
                       onClick={() => setQuickViewSlug(null)}
-                      className="btn-outline w-full"
+                      className="btn-outline w-full min-h-[44px]"
                     >
                       View Full Details &amp; AI Colour Guide
                     </Link>

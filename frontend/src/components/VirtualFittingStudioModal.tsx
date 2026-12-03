@@ -69,8 +69,10 @@ export function VirtualFittingStudioModal({
   // Before-and-After draggable slider state (0 to 100%)
   const [sliderPos, setSliderPos] = useState(55);
   const [draggingSlider, setDraggingSlider] = useState(false);
+  const [compareWidth, setCompareWidth] = useState<number>(0);
   const compareRef = useRef<HTMLDivElement | null>(null);
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const modalBodyRef = useRef<HTMLDivElement | null>(null);
   const resultImgRef = useRef<HTMLImageElement | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -106,14 +108,17 @@ export function VirtualFittingStudioModal({
     }
   }, [product, initialVariantId]);
 
-  // Accessible Escape key & cleanup polling timer
+  // Accessible Escape key, body scroll lock, & cleanup polling timer
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKeyDown);
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
     };
@@ -338,6 +343,24 @@ export function VirtualFittingStudioModal({
     activeVariant && activeVariant.is_available && activeVariant.available_stock > 0
   );
 
+  // Keep Before/After image overlay width synced cleanly across mobile/tablet resizes
+  useEffect(() => {
+    if (!open || !isCompleted) return;
+    const syncWidth = () => {
+      if (compareRef.current) setCompareWidth(compareRef.current.clientWidth);
+    };
+    syncWidth();
+    window.addEventListener("resize", syncWidth);
+    return () => window.removeEventListener("resize", syncWidth);
+  }, [open, isCompleted]);
+
+  // Smoothly reveal generated look at top of mobile viewport once ready
+  useEffect(() => {
+    if (isCompleted && modalBodyRef.current) {
+      modalBodyRef.current.scrollTo({ top: 0, behavior: prefersReducedMotion ? "auto" : "smooth" });
+    }
+  }, [isCompleted, prefersReducedMotion]);
+
   return (
     <AnimatePresence>
       {open && (
@@ -350,9 +373,9 @@ export function VirtualFittingStudioModal({
           role="dialog"
           aria-modal="true"
           aria-label="My Virtual Fitting Studio"
-          className="fixed inset-0 z-50 bg-obsidian/70 flex items-center justify-center p-0 sm:p-4 lg:p-6 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-obsidian/75 flex items-center justify-center p-0 sm:p-4 lg:p-6 overflow-hidden"
         >
-          {/* Animation 1: Virtual studio curtain-inspired entrance */}
+          {/* Animation 1: Virtual studio curtain-inspired entrance (full-screen 100dvh on mobile) */}
           <motion.div
             ref={modalRef}
             initial={
@@ -372,19 +395,27 @@ export function VirtualFittingStudioModal({
             }
             transition={{ duration: prefersReducedMotion ? 0 : 0.45, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-6xl min-h-screen sm:min-h-0 sm:max-h-[92vh] bg-ivory border border-champagne/60 flex flex-col overflow-hidden shadow-2xl"
+            className="w-full h-[100dvh] sm:h-auto sm:max-w-6xl sm:max-h-[92vh] bg-ivory border-0 sm:border sm:border-champagne/60 flex flex-col overflow-hidden shadow-2xl"
           >
             {/* Studio Header */}
-            <header className="bg-obsidian text-ivory px-4 sm:px-7 py-4 border-b border-champagne/40 flex items-center justify-between gap-4 shrink-0">
-              <div>
-                <p className="font-ui text-[10px] uppercase tracking-[0.24em] text-champagne flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" /> SHAPE U · Open-Source FASHN VTON v1.5 (Free)
-                </p>
-                <h2 className="font-display text-2xl sm:text-3xl text-ivory">
+            <header className="bg-obsidian text-ivory px-3.5 sm:px-7 py-3 sm:py-4 border-b border-champagne/40 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-ui text-[9px] sm:text-[10px] uppercase tracking-[0.18em] sm:tracking-[0.24em] text-champagne flex items-center gap-1.5 truncate">
+                    <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                    <span className="truncate">SHAPE U · Free FASHN VTON v1.5</span>
+                  </p>
+                  {quota && (
+                    <span className="sm:hidden text-[9px] font-ui text-ivory/90 bg-white/10 border border-champagne/40 px-2 py-0.5 shrink-0">
+                      {quota.remaining_today}/{quota.daily_limit} free
+                    </span>
+                  )}
+                </div>
+                <h2 className="font-display text-xl sm:text-3xl text-ivory truncate mt-0.5">
                   My Virtual Fitting Studio
                 </h2>
               </div>
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3 shrink-0">
                 {quota && (
                   <span className="hidden sm:inline-block text-[11px] font-ui text-beige/85 border border-champagne/40 px-3 py-1">
                     {quota.remaining_today} / {quota.daily_limit} free tries remaining today
@@ -394,7 +425,7 @@ export function VirtualFittingStudioModal({
                   type="button"
                   onClick={onClose}
                   aria-label="Close Virtual Fitting Studio"
-                  className="w-9 h-9 border border-champagne/40 flex items-center justify-center text-ivory hover:bg-champagne hover:text-obsidian transition-colors"
+                  className="w-11 h-11 sm:w-9 sm:h-9 border border-champagne/40 flex items-center justify-center text-ivory hover:bg-champagne hover:text-obsidian transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -402,16 +433,16 @@ export function VirtualFittingStudioModal({
             </header>
 
             {/* Studio Body */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+            <div ref={modalBodyRef} className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-6 lg:p-8">
               {loadingProduct || !product ? (
                 <div className="py-16 text-center text-sm text-muted">
                   Loading garment for My Virtual Fitting Studio...
                 </div>
               ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 lg:gap-8">
                   {/* Left Column: Visual Stage (Upload Preview OR Scanning OR Before-After Comparison Slider) */}
-                  <div className="lg:col-span-7 space-y-4">
-                    <div className="bg-white border border-champagne/40 p-3 sm:p-4">
+                  <div className="lg:col-span-7 space-y-3 sm:space-y-4">
+                    <div className="bg-white border border-champagne/40 p-2.5 sm:p-4">
                       {!photoPreviewUrl ? (
                         /* Drag & Drop Upload + Mobile Camera Capture */
                         <div
@@ -425,28 +456,28 @@ export function VirtualFittingStudioModal({
                             setDragOver(false);
                             handleSelectPhoto(e.dataTransfer.files?.[0] || null);
                           }}
-                          className={`aspect-[3/4] max-h-[540px] w-full mx-auto border border-dashed flex flex-col items-center justify-center p-6 text-center space-y-5 transition-colors ${
+                          className={`min-h-[300px] sm:aspect-[3/4] sm:max-h-[540px] w-full mx-auto border border-dashed flex flex-col items-center justify-center p-4 sm:p-6 text-center space-y-4 sm:space-y-5 transition-colors ${
                             dragOver
                               ? "border-obsidian bg-beige/40"
                               : "border-champagne/70 bg-ivory/70"
                           }`}
                         >
-                          <div className="w-14 h-14 border border-champagne bg-white flex items-center justify-center text-obsidian">
-                            <Upload className="w-6 h-6" />
+                          <div className="w-12 h-12 sm:w-14 sm:h-14 border border-champagne bg-white flex items-center justify-center text-obsidian">
+                            <Upload className="w-5 h-5 sm:w-6 sm:h-6" />
                           </div>
                           <div className="space-y-1.5 max-w-md">
-                            <p className="font-display text-2xl text-obsidian">
+                            <p className="font-display text-xl sm:text-2xl text-obsidian">
                               Upload Your Photograph
                             </p>
                             <p className="text-xs text-muted leading-relaxed">
-                              Drag &amp; drop a photo here, choose a file (JPG, JPEG, PNG, WebP up to{" "}
-                              {quota?.max_upload_mb || 10} MB), or capture with your camera.
+                              Choose a photo (JPG, PNG, WebP up to {quota?.max_upload_mb || 10} MB)
+                              or take a quick selfie / full-body shot with your camera.
                             </p>
                           </div>
 
-                          <div className="flex flex-wrap items-center justify-center gap-3">
-                            <label className="btn-primary py-2.5 px-5 cursor-pointer">
-                              <Upload className="w-4 h-4" /> Choose Photo
+                          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-center gap-2.5 sm:gap-3 w-full max-w-md">
+                            <label className="btn-primary py-3 px-3 sm:px-5 min-h-[44px] cursor-pointer text-[11px]">
+                              <Upload className="w-4 h-4 shrink-0" /> Choose Photo
                               <input
                                 type="file"
                                 accept="image/jpeg,image/png,image/webp"
@@ -457,8 +488,8 @@ export function VirtualFittingStudioModal({
                                 }}
                               />
                             </label>
-                            <label className="btn-outline py-2.5 px-5 cursor-pointer">
-                              <Camera className="w-4 h-4" /> Use Camera
+                            <label className="btn-outline py-3 px-3 sm:px-5 min-h-[44px] cursor-pointer text-[11px] bg-white">
+                              <Camera className="w-4 h-4 shrink-0" /> Use Camera
                               <input
                                 type="file"
                                 accept="image/jpeg,image/png,image/webp"
@@ -472,7 +503,22 @@ export function VirtualFittingStudioModal({
                             </label>
                           </div>
 
-                          <ul className="text-left text-[11px] text-muted space-y-1 bg-white border border-beige p-3.5 w-full max-w-md">
+                          {/* Compact collapsible guidelines on mobile, open on desktop */}
+                          <details className="sm:hidden text-left text-[11px] text-muted bg-white border border-beige p-3 w-full max-w-md">
+                            <summary className="font-ui uppercase tracking-wider text-obsidian text-[10px] cursor-pointer select-none">
+                              Photo Guidelines for Best Results ▾
+                            </summary>
+                            <ul className="space-y-1 mt-2">
+                              {UPLOAD_GUIDELINES.map((g) => (
+                                <li key={g} className="flex items-start gap-1.5">
+                                  <Check className="w-3 h-3 text-champagne shrink-0 mt-0.5" />
+                                  <span>{g}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+
+                          <ul className="hidden sm:block text-left text-[11px] text-muted space-y-1 bg-white border border-beige p-3.5 w-full max-w-md">
                             <li className="font-ui uppercase tracking-wider text-obsidian text-[10px] mb-1">
                               Photo Guidelines for Best Results
                             </li>
@@ -485,18 +531,18 @@ export function VirtualFittingStudioModal({
                           </ul>
                         </div>
                       ) : isCompleted ? (
-                        /* Animation 3: Completed Result + Draggable Before-and-After Comparison Slider */
+                        /* Animation 3: Completed Result + Touch-Smooth Before-and-After Comparison Slider */
                         <motion.div
                           initial={{ opacity: 0 }}
                           animate={{ opacity: 1 }}
                           transition={{ duration: prefersReducedMotion ? 0 : 0.45 }}
-                          className="space-y-3"
+                          className="space-y-2.5 sm:space-y-3"
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-ui uppercase tracking-wider">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-[11px] font-ui uppercase tracking-wider">
                             <span className="text-champagne font-semibold">
-                              Before &amp; After Virtual Fitting Reveal
+                              Before &amp; After Virtual Reveal
                             </span>
-                            <span className="text-muted">Drag slider to compare</span>
+                            <span className="text-muted">Swipe or slide to compare</span>
                           </div>
 
                           <div
@@ -510,22 +556,27 @@ export function VirtualFittingStudioModal({
                             }}
                             onMouseUp={() => setDraggingSlider(false)}
                             onMouseLeave={() => setDraggingSlider(false)}
+                            onTouchStart={(e) => {
+                              setDraggingSlider(true);
+                              if (e.touches[0]) updateSliderFromPointer(e.touches[0].clientX);
+                            }}
                             onTouchMove={(e) => {
                               if (e.touches[0]) updateSliderFromPointer(e.touches[0].clientX);
                             }}
-                            className="relative aspect-[3/4] max-h-[540px] w-full mx-auto overflow-hidden bg-ivory border border-beige select-none cursor-ew-resize"
+                            onTouchEnd={() => setDraggingSlider(false)}
+                            className="relative aspect-[3/4] max-h-[48dvh] sm:max-h-[540px] w-full mx-auto overflow-hidden bg-ivory border border-beige select-none cursor-ew-resize touch-none"
                           >
                             {/* After (Generated Outfit Result) */}
                             <img
                               ref={resultImgRef}
                               src={sessionData.result_image_url}
                               alt={`Virtual try-on look wearing ${product.name}`}
-                              className="w-full h-full object-contain bg-ivory"
+                              className="w-full h-full object-contain bg-ivory pointer-events-none"
                             />
 
                             {/* Before (Original Photo clipped to sliderPos%) */}
                             <div
-                              className="absolute inset-y-0 left-0 overflow-hidden border-r-2 border-champagne"
+                              className="absolute inset-y-0 left-0 overflow-hidden border-r-2 border-champagne pointer-events-none"
                               style={{ width: `${sliderPos}%` }}
                             >
                               <img
@@ -533,7 +584,9 @@ export function VirtualFittingStudioModal({
                                 alt="Original customer photograph"
                                 className="h-full max-w-none object-contain bg-ivory"
                                 style={{
-                                  width: compareRef.current?.clientWidth
+                                  width: compareWidth
+                                    ? `${compareWidth}px`
+                                    : compareRef.current?.clientWidth
                                     ? `${compareRef.current.clientWidth}px`
                                     : "100%",
                                 }}
@@ -541,10 +594,10 @@ export function VirtualFittingStudioModal({
                             </div>
 
                             {/* Corner Labels */}
-                            <span className="absolute top-3 left-3 bg-obsidian/80 text-ivory text-[10px] font-ui uppercase tracking-wider px-2 py-0.5 pointer-events-none">
+                            <span className="absolute top-2.5 left-2.5 bg-obsidian/80 text-ivory text-[9px] sm:text-[10px] font-ui uppercase tracking-wider px-2 py-0.5 pointer-events-none">
                               Original
                             </span>
-                            <span className="absolute top-3 right-3 bg-obsidian/85 text-champagne text-[10px] font-ui uppercase tracking-wider px-2 py-0.5 pointer-events-none">
+                            <span className="absolute top-2.5 right-2.5 bg-obsidian/85 text-champagne text-[9px] sm:text-[10px] font-ui uppercase tracking-wider px-2 py-0.5 pointer-events-none">
                               Virtual Look
                             </span>
 
@@ -553,13 +606,13 @@ export function VirtualFittingStudioModal({
                               className="absolute inset-y-0 w-0.5 bg-champagne pointer-events-none"
                               style={{ left: `${sliderPos}%` }}
                             >
-                              <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-9 h-9 bg-obsidian text-ivory border border-champagne flex items-center justify-center shadow">
+                              <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-10 h-10 bg-obsidian text-ivory border border-champagne flex items-center justify-center shadow">
                                 <MoveHorizontal className="w-4 h-4" />
                               </div>
                             </div>
                           </div>
 
-                          {/* Accessible Keyboard Comparison Range */}
+                          {/* Accessible Keyboard & Thumb Comparison Range */}
                           <input
                             type="range"
                             min={2}
@@ -567,13 +620,13 @@ export function VirtualFittingStudioModal({
                             value={Math.round(sliderPos)}
                             onChange={(e) => setSliderPos(Number(e.target.value))}
                             aria-label="Before and after comparison slider"
-                            className="w-full accent-obsidian cursor-pointer"
+                            className="w-full h-7 accent-obsidian cursor-pointer"
                           />
                         </motion.div>
                       ) : (
                         /* Photo Preview + Animation 2: Fabric Shimmer / Scanning Overlay when Generating */
                         <div className="space-y-3">
-                          <div className="relative aspect-[3/4] max-h-[540px] w-full mx-auto overflow-hidden bg-ivory border border-beige">
+                          <div className="relative aspect-[3/4] max-h-[48dvh] sm:max-h-[540px] w-full mx-auto overflow-hidden bg-ivory border border-beige">
                             <img
                               src={photoPreviewUrl}
                               alt="Uploaded customer preview"
@@ -870,6 +923,75 @@ export function VirtualFittingStudioModal({
                 </div>
               )}
             </div>
+
+            {/* Mobile Sticky Quick Action Bar (thumb-friendly bottom controls inside 100dvh studio) */}
+            {product && !loadingProduct && (
+              <div className="lg:hidden shrink-0 bg-ivory/95 backdrop-blur-md border-t border-champagne/45 px-3.5 py-2.5 safe-pb flex items-center gap-2">
+                {!isCompleted ? (
+                  <button
+                    type="button"
+                    disabled={generating || !photoFile}
+                    onClick={() => {
+                      if (!consentChecked || !adultChecked) {
+                        setErrorMsg(
+                          "Please confirm both privacy checkboxes above before generating your look."
+                        );
+                        modalBodyRef.current?.scrollTo({
+                          top: modalBodyRef.current.scrollHeight,
+                          behavior: prefersReducedMotion ? "auto" : "smooth",
+                        });
+                        return;
+                      }
+                      handleGenerate();
+                    }}
+                    className="btn-primary flex-1 py-3 px-4 min-h-[44px] text-[11px]"
+                  >
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    {generating
+                      ? "Generating..."
+                      : !photoFile
+                      ? "Upload Photo Above"
+                      : !consentChecked || !adultChecked
+                      ? "Confirm Consent & Generate"
+                      : "Generate My Look"}
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!canBuy || addingToBag}
+                      onClick={handleAddToCartFromStudio}
+                      className="btn-primary flex-1 py-3 px-3 min-h-[44px] text-[11px]"
+                    >
+                      <ShoppingBag className="w-4 h-4 shrink-0" />
+                      {addingToBag
+                        ? "Adding..."
+                        : canBuy
+                        ? `Add · ${formatINR(activeVariant.selling_price_paise)}`
+                        : "Out of Stock"}
+                    </button>
+                    {quota?.allow_save_look !== false && (
+                      <button
+                        type="button"
+                        disabled={savingLook || sessionData?.result_saved_privately}
+                        onClick={handleSavePrivately}
+                        className="btn-outline py-3 px-3 min-h-[44px] text-[10px] shrink-0"
+                      >
+                        {sessionData?.result_saved_privately ? "Saved ✓" : "Save"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleDeletePhoto}
+                      aria-label="Delete my photo"
+                      className="w-11 h-11 border border-red-700/40 text-red-700 flex items-center justify-center shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </motion.div>
         </motion.div>
       )}

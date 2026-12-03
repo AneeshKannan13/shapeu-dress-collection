@@ -87,14 +87,14 @@ export function MyColourPalettePanel({ product, onTryVariant }: MyColourPaletteP
       aria-label="My Colour Palette"
       className={`border border-champagne/55 bg-white ${isTa ? "font-tamil" : ""}`}
     >
-      <div className="px-5 sm:px-6 py-4 bg-ivory/60 border-b border-champagne/30 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+      <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-ivory/60 border-b border-champagne/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <Palette className="w-5 h-5 text-champagne shrink-0" />
-          <div>
-            <p className="font-ui text-[10px] uppercase tracking-[0.22em] text-champagne">
+          <div className="min-w-0">
+            <p className="font-ui text-[10px] uppercase tracking-[0.2em] text-champagne">
               {isTa ? "என் நிறத் தட்டு · My Colour Palette" : "My Colour Palette"}
             </p>
-            <h3 className="font-display text-2xl text-obsidian">
+            <h3 className="font-display text-xl sm:text-2xl text-obsidian">
               {isTa ? "இந்த நிறம் எனக்குப் பொருந்துமா?" : "Will this colour suit me?"}
             </h3>
           </div>
@@ -102,7 +102,7 @@ export function MyColourPalettePanel({ product, onTryVariant }: MyColourPaletteP
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
-          className="btn-outline py-2 px-4 text-[11px]"
+          className="btn-outline w-full sm:w-auto min-h-[40px] py-2 px-4 text-[11px] shrink-0"
         >
           {open
             ? isTa
@@ -147,9 +147,9 @@ export function MyColourPalettePanel({ product, onTryVariant }: MyColourPaletteP
               </span>
             </label>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label
-                className={`btn-outline py-2 px-4 text-[11px] cursor-pointer ${
+                className={`btn-outline min-h-[44px] py-2.5 px-4 text-[11px] cursor-pointer ${
                   !consentPhoto || busy ? "opacity-50 pointer-events-none" : ""
                 }`}
               >
@@ -174,7 +174,7 @@ export function MyColourPalettePanel({ product, onTryVariant }: MyColourPaletteP
                 />
               </label>
               <label
-                className={`btn-outline py-2 px-4 text-[11px] cursor-pointer ${
+                className={`btn-outline min-h-[44px] py-2.5 px-4 text-[11px] cursor-pointer ${
                   !consentPhoto || busy ? "opacity-50 pointer-events-none" : ""
                 }`}
               >
@@ -271,7 +271,7 @@ export function MyColourPalettePanel({ product, onTryVariant }: MyColourPaletteP
               type="button"
               disabled={busy}
               onClick={() => runAnalysis(null, true)}
-              className="btn-primary py-2.5 px-5"
+              className="btn-primary w-full sm:w-auto min-h-[44px] py-2.5 px-5"
             >
               <Sparkles className="w-4 h-4" />
               {busy

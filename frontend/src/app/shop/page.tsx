@@ -305,31 +305,31 @@ function ShopCatalogueContent() {
   );
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-6 sm:py-12">
       {/* Header */}
-      <div className="border-b border-champagne/30 pb-6 mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <div className="border-b border-champagne/30 pb-5 sm:pb-6 mb-6 sm:mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <p className="font-ui text-[11px] uppercase tracking-[0.22em] text-champagne">
+          <p className="font-ui text-[10px] sm:text-[11px] uppercase tracking-[0.22em] text-champagne">
             SHAPE U Catalogue
           </p>
-          <h1 className="font-display text-4xl sm:text-5xl text-obsidian mt-1">
+          <h1 className="font-display text-3xl sm:text-5xl text-obsidian mt-1">
             {paramsObj.colour
               ? `Shades of ${paramsObj.colour}`
               : paramsObj.new_arrivals === "true"
                 ? "New Arrivals"
                 : "Dress Collection"}
           </h1>
-          <p className="text-xs text-muted mt-2 font-ui">
+          <p className="text-xs text-muted mt-1.5 sm:mt-2 font-ui">
             Showing {products.length} of {total} curated piece{total === 1 ? "" : "s"}
           </p>
         </div>
 
         {/* Controls: Mobile filter trigger, Sort, Grid/List */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full md:w-auto">
           <button
             type="button"
             onClick={() => setMobileFiltersOpen(true)}
-            className="lg:hidden btn-outline py-2 px-4 text-[11px]"
+            className="lg:hidden btn-outline min-h-[40px] py-2 px-3.5 text-[11px] shrink-0"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" /> Filters
           </button>
@@ -338,7 +338,7 @@ function ShopCatalogueContent() {
             aria-label="Sort products"
             value={paramsObj.sort}
             onChange={(e) => updateFilter("sort", e.target.value)}
-            className="input-editorial w-auto min-w-[190px] text-xs font-ui"
+            className="input-editorial flex-1 sm:flex-initial min-w-0 sm:min-w-[190px] min-h-[40px] text-xs font-ui"
           >
             <option value="latest">Sort: Latest Arrivals</option>
             <option value="price_asc">Price: Low to High</option>
@@ -428,30 +428,33 @@ function ShopCatalogueContent() {
               {products.some((p) => p.virtual_tryon_eligible) && (
                 <section
                   aria-label="Virtual Fitting Preview"
-                  className="mt-14 bg-obsidian text-ivory border border-champagne/50 p-6 sm:p-8 space-y-6"
+                  className="mt-10 sm:mt-14 bg-obsidian text-ivory border border-champagne/50 p-4 sm:p-8 space-y-5 sm:space-y-6"
                 >
-                  <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-champagne/25 pb-5">
+                  <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-4 border-b border-champagne/25 pb-4 sm:pb-5">
                     <div className="space-y-1.5">
-                      <p className="font-ui text-[10px] uppercase tracking-[0.24em] text-champagne flex items-center gap-2">
+                      <p className="font-ui text-[10px] uppercase tracking-[0.22em] text-champagne flex items-center gap-2">
                         <Sparkles className="w-3.5 h-3.5" /> My Virtual Fitting Studio
                       </p>
-                      <h2 className="font-display text-3xl sm:text-4xl text-ivory">
+                      <h2 className="font-display text-2xl sm:text-4xl text-ivory">
                         See How These Dresses Look When You Wear Them
                       </h2>
-                      <p className="text-xs sm:text-sm text-beige/80 max-w-2xl">
-                        Select any eligible dress from this collection below to upload your photo and preview the outfit virtually with before-and-after comparison.
+                      <p className="text-xs sm:text-sm text-beige/80 max-w-2xl leading-relaxed">
+                        Select any eligible dress below to upload your photo or use your camera and preview the outfit virtually for free.
                       </p>
                     </div>
+                    <span className="sm:hidden text-[10px] font-ui uppercase tracking-[0.16em] text-champagne">
+                      Swipe dresses →
+                    </span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+                  <div className="flex overflow-x-auto snap-x snap-mandatory gap-3 pb-2 no-scrollbar sm:grid sm:grid-cols-4 sm:gap-4 sm:overflow-visible sm:pb-0">
                     {products
                       .filter((p) => p.virtual_tryon_eligible)
                       .slice(0, 4)
                       .map((p) => (
                         <div
                           key={`tryon-end-${p.id}`}
-                          className="bg-[#1B1A18] border border-champagne/30 flex flex-col justify-between"
+                          className="min-w-[62vw] max-w-[220px] snap-start shrink-0 sm:min-w-0 sm:max-w-none bg-[#1B1A18] border border-champagne/30 flex flex-col justify-between"
                         >
                           <div className="aspect-[3/4] overflow-hidden bg-ivory">
                             <img
@@ -461,12 +464,12 @@ function ShopCatalogueContent() {
                               className="w-full h-full object-cover"
                             />
                           </div>
-                          <div className="p-3 space-y-2">
-                            <p className="font-display text-base text-ivory truncate">{p.name}</p>
+                          <div className="p-2.5 sm:p-3 space-y-2">
+                            <p className="font-display text-sm sm:text-base text-ivory truncate">{p.name}</p>
                             <button
                               type="button"
                               onClick={() => openTryOnStudio({ slug: p.slug })}
-                              className="w-full py-2 bg-champagne text-obsidian font-ui text-[10px] uppercase tracking-[0.16em] font-semibold hover:bg-ivory transition-colors inline-flex items-center justify-center gap-1.5"
+                              className="w-full min-h-[40px] py-2 bg-champagne text-obsidian font-ui text-[10px] uppercase tracking-[0.14em] font-semibold hover:bg-ivory transition-colors inline-flex items-center justify-center gap-1.5"
                             >
                               <Sparkles className="w-3 h-3" /> Try It On Me
                             </button>

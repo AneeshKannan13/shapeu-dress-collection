@@ -386,7 +386,7 @@ export function AdminFashionStudioTab({ onNotify }: AdminFashionStudioTabProps) 
             </div>
           </div>
 
-          <button type="submit" disabled={savingCfg} className="btn-primary">
+          <button type="submit" disabled={savingCfg} className="btn-primary w-full sm:w-auto min-h-[44px]">
             <Save className="w-4 h-4" />
             {savingCfg ? "Saving AI Settings..." : "Save AI Configuration"}
           </button>
@@ -395,10 +395,136 @@ export function AdminFashionStudioTab({ onNotify }: AdminFashionStudioTabProps) 
 
       {/* Module 3: Product Try-On Approval, Category Mapping & Variant Images */}
       <section className="space-y-3">
-        <h2 className="font-display text-2xl text-obsidian">
+        <h2 className="font-display text-xl sm:text-2xl text-obsidian">
           Product Try-On Eligibility, Category &amp; Variant Images
         </h2>
-        <div className="bg-white border border-beige overflow-x-auto">
+
+        {/* Mobile Card View for Easy Touch Control */}
+        <div className="md:hidden space-y-3">
+          {products.map((p) => (
+            <div key={`mob-${p.id}`} className="bg-white border border-beige p-3.5 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <img
+                    src={p.images?.[0]?.url || "/brand/shapeu-logo.webp"}
+                    alt={p.name}
+                    className="w-11 h-14 object-cover border border-beige shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-medium text-obsidian truncate">{p.name}</p>
+                    <p className="text-[10px] text-muted">{p.category_name || "Uncategorized"}</p>
+                  </div>
+                </div>
+                <Link
+                  href={`/products/${p.slug}`}
+                  target="_blank"
+                  className="text-obsidian underline font-ui text-[10px] uppercase shrink-0"
+                >
+                  Preview
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdateProductTryOn(p.id, {
+                      virtual_tryon_enabled: !p.virtual_tryon_enabled,
+                    })
+                  }
+                  className={`min-h-[38px] px-2.5 py-1.5 border text-[10px] font-ui uppercase ${
+                    p.virtual_tryon_enabled
+                      ? "bg-obsidian text-ivory border-obsidian"
+                      : "bg-white text-muted border-beige"
+                  }`}
+                >
+                  {p.virtual_tryon_enabled ? "Try-On Enabled" : "Try-On Disabled"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdateProductTryOn(p.id, {
+                      tryon_approved: !p.tryon_approved,
+                    })
+                  }
+                  className={`min-h-[38px] px-2.5 py-1.5 border text-[10px] font-ui uppercase inline-flex items-center justify-center gap-1 ${
+                    p.tryon_approved
+                      ? "bg-ivory border-champagne text-obsidian"
+                      : "bg-dustyrose/20 border-dustyrose text-obsidian"
+                  }`}
+                >
+                  {p.tryon_approved && <Check className="w-3 h-3" />}
+                  {p.tryon_approved ? "Approved" : "Needs Testing"}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] font-ui uppercase text-muted mb-1">Category</label>
+                  <select
+                    value={p.fashn_category || "auto"}
+                    onChange={(e) =>
+                      handleUpdateProductTryOn(p.id, { fashn_category: e.target.value })
+                    }
+                    className="input-editorial py-1.5 text-[11px]"
+                  >
+                    <option value="auto">auto</option>
+                    <option value="tops">tops</option>
+                    <option value="bottoms">bottoms</option>
+                    <option value="one-pieces">one-pieces</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-ui uppercase text-muted mb-1">Photo Type</label>
+                  <select
+                    value={p.garment_photo_type || "auto"}
+                    onChange={(e) =>
+                      handleUpdateProductTryOn(p.id, { garment_photo_type: e.target.value })
+                    }
+                    className="input-editorial py-1.5 text-[11px]"
+                  >
+                    <option value="auto">auto</option>
+                    <option value="flat-lay">flat-lay</option>
+                    <option value="model">model</option>
+                  </select>
+                </div>
+              </div>
+
+              {(p.variants || []).length > 0 && (
+                <div className="border-t border-beige/60 pt-2 space-y-1.5">
+                  <p className="text-[10px] font-ui uppercase text-muted">Variant Garment Images</p>
+                  {(p.variants || []).slice(0, 4).map((v: any) => (
+                    <div key={v.id} className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="inline-flex items-center gap-1.5 truncate">
+                        <span
+                          className="w-2.5 h-2.5 border border-obsidian/20 inline-block shrink-0"
+                          style={{ backgroundColor: v.colour_hex || "#B89B5E" }}
+                        />
+                        {v.colour_name}/{v.size}
+                      </span>
+                      <label className="inline-flex items-center gap-1 text-champagne underline cursor-pointer shrink-0 py-1">
+                        <Upload className="w-3 h-3" />
+                        {v.garment_image_url ? "Replace" : "Upload"}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleVariantGarmentUpload(v.id, f);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden md:block bg-white border border-beige overflow-x-auto">
           <table className="w-full text-xs text-left min-w-[820px]">
             <thead className="bg-ivory border-b border-champagne/30 font-ui uppercase text-muted text-[10px]">
               <tr>

@@ -84,7 +84,7 @@ export function ProductCard({
         </Link>
 
         {/* Top Badges */}
-        <div className="absolute top-2 left-2 sm:top-3 sm:left-3 flex flex-col gap-1 items-start pointer-events-none max-w-[70%]">
+        <div className="absolute top-2 left-2 sm:top-3 sm:left-3 flex flex-col gap-1 items-start pointer-events-none max-w-[calc(100%-44px)] sm:max-w-[70%]">
           {product.personal_colour_match && (
             <span className="bg-obsidian/90 text-ivory text-[8px] sm:text-[10px] font-ui uppercase tracking-[0.1em] sm:tracking-[0.14em] px-1.5 sm:px-2.5 py-0.5 sm:py-1 border border-champagne/60 truncate max-w-full">
               {product.personal_colour_match.badge}
@@ -210,9 +210,9 @@ export function ProductCard({
             <button
               type="button"
               onClick={() => openTryOnStudio({ slug: product.slug })}
-              className="w-full py-1.5 border border-champagne/60 bg-ivory/60 hover:bg-obsidian hover:text-ivory text-obsidian text-[10px] font-ui uppercase tracking-[0.14em] inline-flex items-center justify-center gap-1.5 transition-colors"
+              className="w-full min-h-[36px] py-2 px-1.5 border border-champagne/60 bg-ivory/70 hover:bg-obsidian hover:text-ivory text-obsidian text-[9px] sm:text-[10px] font-ui uppercase tracking-[0.09em] sm:tracking-[0.14em] inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap"
             >
-              <Sparkles className="w-3 h-3 text-champagne" /> Try It On Me
+              <Sparkles className="w-3 h-3 text-champagne shrink-0" /> Try It On Me
             </button>
           )}
         </div>
