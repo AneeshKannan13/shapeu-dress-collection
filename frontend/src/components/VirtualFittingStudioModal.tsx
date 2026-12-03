@@ -327,8 +327,8 @@ export function VirtualFittingStudioModal({
   const honestStatusLabel = () => {
     const st = sessionData?.status;
     if (!st || st === "queued") return "Preparing your garment and photograph safely...";
-    if (st === "starting") return "Submitting request to FASHN AI Studio...";
-    if (st === "in_queue") return "Queued in FASHN Studio (waiting for worker slot)...";
+    if (st === "starting") return "Connecting to open-source FASHN VTON v1.5 Studio (free)...";
+    if (st === "in_queue") return "Queued in FASHN VTON v1.5 Studio (waiting for worker slot)...";
     if (st === "processing") return "Draping garment onto your silhouette...";
     return "Generating your virtual look...";
   };
@@ -378,7 +378,7 @@ export function VirtualFittingStudioModal({
             <header className="bg-obsidian text-ivory px-4 sm:px-7 py-4 border-b border-champagne/40 flex items-center justify-between gap-4 shrink-0">
               <div>
                 <p className="font-ui text-[10px] uppercase tracking-[0.24em] text-champagne flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5" /> SHAPE U · FASHN AI Powered
+                  <Sparkles className="w-3.5 h-3.5" /> SHAPE U · Open-Source FASHN VTON v1.5 (Free)
                 </p>
                 <h2 className="font-display text-2xl sm:text-3xl text-ivory">
                   My Virtual Fitting Studio
@@ -781,10 +781,10 @@ export function VirtualFittingStudioModal({
                           className="mt-0.5"
                         />
                         <span>
-                          I consent to sending my uploaded photo securely over HTTPS to FASHN AI
-                          solely to generate this virtual outfit preview. Temporary results expire
-                          automatically, are never used for marketing or training, and can be deleted
-                          at any time.
+                          I consent to sending my uploaded photo securely over HTTPS to the
+                          open-source FASHN VTON v1.5 virtual fitting engine solely to generate
+                          this preview. Temporary results expire automatically, are never used
+                          for marketing or training, and can be deleted at any time.
                         </span>
                       </label>
                       <label className="flex items-start gap-2.5 cursor-pointer text-ink">

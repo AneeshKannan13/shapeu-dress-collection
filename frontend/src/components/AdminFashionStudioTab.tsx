@@ -44,6 +44,8 @@ export function AdminFashionStudioTab({ onNotify }: AdminFashionStudioTabProps) 
         body: JSON.stringify({
           ai_features_enabled: Boolean(aiSettings.ai_features_enabled),
           virtual_tryon_global_enabled: Boolean(aiSettings.virtual_tryon_global_enabled),
+          tryon_provider: aiSettings.tryon_provider || "fashn_vton_1_5",
+          fashn_vton_space_url: aiSettings.fashn_vton_space_url || "",
           fashn_model_name: aiSettings.fashn_model_name,
           fashn_generation_mode: aiSettings.fashn_generation_mode,
           tryon_daily_limit_per_customer: Number(aiSettings.tryon_daily_limit_per_customer),
@@ -98,7 +100,7 @@ export function AdminFashionStudioTab({ onNotify }: AdminFashionStudioTabProps) 
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-champagne/30 pb-4">
         <div>
           <p className="font-ui text-[10px] uppercase tracking-[0.22em] text-champagne flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5" /> FASHN tryon-v1.6 &amp; Colour Intelligence
+            <Sparkles className="w-3.5 h-3.5" /> FASHN VTON v1.5 (Open-Source) &amp; Colour Intelligence
           </p>
           <h1 className="font-display text-3xl sm:text-4xl text-obsidian">
             AI Fashion Studio
@@ -112,7 +114,9 @@ export function AdminFashionStudioTab({ onNotify }: AdminFashionStudioTabProps) 
                 : "bg-dustyrose/25 border-dustyrose text-obsidian"
             }`}
           >
-            {aiSettings.fashn_api_configured
+            {(aiSettings.tryon_provider || "fashn_vton_1_5") === "fashn_vton_1_5"
+              ? "Free Open-Source FASHN VTON v1.5 Active (Zero Payment)"
+              : aiSettings.fashn_api_configured
               ? `FASHN Key Active${
                   aiSettings.fashn_credits
                     ? ` · ${aiSettings.fashn_credits.total} credits left`
@@ -234,17 +238,53 @@ export function AdminFashionStudioTab({ onNotify }: AdminFashionStudioTabProps) 
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
             <div>
-              <label className="block font-ui uppercase text-muted mb-1">FASHN Model</label>
+              <label className="block font-ui uppercase text-muted mb-1">Try-On Engine</label>
               <select
-                value={aiSettings.fashn_model_name || "tryon-v1.6"}
+                value={aiSettings.tryon_provider || "fashn_vton_1_5"}
+                onChange={(e) => {
+                  const nextProvider = e.target.value;
+                  setAiSettings({
+                    ...aiSettings,
+                    tryon_provider: nextProvider,
+                    fashn_model_name:
+                      nextProvider === "fashn_vton_1_5" ? "fashn-v1.5" : "tryon-v1.6",
+                  });
+                }}
+                className="input-editorial"
+              >
+                <option value="fashn_vton_1_5">
+                  FASHN VTON v1.5 (Open-Source · Free)
+                </option>
+                <option value="fashn_api">FASHN Commercial API (Paid Key)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-ui uppercase text-muted mb-1">Model Version</label>
+              <select
+                value={aiSettings.fashn_model_name || "fashn-v1.5"}
                 onChange={(e) =>
                   setAiSettings({ ...aiSettings, fashn_model_name: e.target.value })
                 }
                 className="input-editorial"
               >
-                <option value="tryon-v1.6">tryon-v1.6 (Stable E-Commerce)</option>
-                <option value="tryon-max">tryon-max</option>
+                <option value="fashn-v1.5">fashn-v1.5 (Open-Source Apache-2.0)</option>
+                <option value="tryon-v1.6">tryon-v1.6 (Paid Cloud API)</option>
+                <option value="tryon-max">tryon-max (Paid Cloud API)</option>
               </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block font-ui uppercase text-muted mb-1">
+                Optional Space / Self-Hosted GPU URL Override
+              </label>
+              <input
+                type="url"
+                placeholder="Default: official/community FASHN VTON v1.5 Spaces"
+                value={aiSettings.fashn_vton_space_url ?? ""}
+                onChange={(e) =>
+                  setAiSettings({ ...aiSettings, fashn_vton_space_url: e.target.value })
+                }
+                className="input-editorial"
+              />
             </div>
             <div>
               <label className="block font-ui uppercase text-muted mb-1">Generation Mode</label>

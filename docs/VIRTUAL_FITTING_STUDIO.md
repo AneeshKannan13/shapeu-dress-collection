@@ -7,22 +7,26 @@
   - `products/[slug]/page.tsx`: Prominent **Try It On Me** button below colour & size selection near Add to Bag, plus the independent **My Colour Palette** (`Will this colour suit me?`) module and **Garment Palette** inspector.
   - `VirtualFittingStudioModal.tsx`: Responsive virtual fitting room with 3 signature Framer Motion animations (curtain entrance, fabric scanning shimmer with honest state labels, and draggable before-and-after comparison slider).
   - `AdminFashionStudioTab.tsx`: **AI Fashion Studio** tab in `/admin/dashboard` for per-product Try-On approval & FASHN category mapping, variant image assignment, global limits/spending caps, and real non-fabricated analytics.
-- **Backend (`backend/`)**: FastAPI + SQLAlchemy (PostgreSQL in production / SQLite for local testing).
-  - `FashnTryOnService` (`backend/app/services/fashn_tryon.py`): Integrates official `POST https://api.fashn.ai/v1/run` (`tryon-v1.6`), `GET https://api.fashn.ai/v1/status/{id}`, and `GET https://api.fashn.ai/v1/credits`.
+- **Backend (`backend/`) & Optional GPU Worker (`vton_service/`)**: FastAPI + SQLAlchemy (PostgreSQL in production / SQLite for local testing).
+  - `FashnTryOnService` (`backend/app/services/fashn_tryon.py`): Defaults to the free, Apache-2.0 open-source **FASHN VTON v1.5** model (`fashn-AI/fashn-vton-1.5`) with zero payment or paid API keys required (routes to optional `VTON_SELF_HOSTED_URL` from `vton_service/` or free Hugging Face Gradio 5 ZeroGPU Spaces with automatic failover). Also supports optional commercial `FASHN_API_KEY` (`tryon-v1.6`) if configured in Admin.
   - Upgraded Facial Skin ROI & Lighting CV Pipeline (`backend/app/services/colour_engine/engine.py`): Extracts cheek & forehead regions via OpenCV face detection, excludes eyes/lips/hair/shadows, estimates ambient lighting colour cast, converts RGB -> CIELAB/HSV, and computes inclusive Monk Skin Tone / undertone guidance.
 
 ## 2. Environment Variables & Setup
-Add `FASHN_API_KEY` strictly on the server (`.env` locally or Vercel Dashboard -> Project Settings -> Environment Variables as **Sensitive**). Never place `FASHN_API_KEY` in `NEXT_PUBLIC_*` variables or client code.
+Zero payment or paid keys are required by default. Leave `TRYON_PROVIDER=fashn_vton_1_5` to run the open-source `fashn-AI/fashn-vton-1.5` model for free. Optionally deploy `vton_service/` on your own GPU host and set `VTON_SELF_HOSTED_URL`, or supply `FASHN_API_KEY` strictly on the server if switching to commercial cloud mode.
 
 ```env
-FASHN_API_KEY=your_fashn_api_key_here
-FASHN_API_BASE_URL=https://api.fashn.ai/v1
-FASHN_MODEL_NAME=tryon-v1.6
+TRYON_PROVIDER=fashn_vton_1_5
+VTON_SELF_HOSTED_URL=
+FASHN_VTON_SPACE_URLS=https://merve-fashn-vton-1-5.hf.space,https://nymbo-fashn-vton-1-5.hf.space,https://fashn-ai-fashn-vton-1-5.hf.space
+FASHN_MODEL_NAME=fashn-v1.5
 TRYON_MAX_UPLOAD_MB=10
 TRYON_POLL_INTERVAL_SECONDS=2.0
-TRYON_REQUEST_TIMEOUT_SECONDS=30.0
-TRYON_DEFAULT_DAILY_LIMIT=3
-TRYON_ESTIMATED_COST_PER_CREDIT_USD=0.075
+TRYON_REQUEST_TIMEOUT_SECONDS=55.0
+TRYON_DEFAULT_DAILY_LIMIT=10
+TRYON_ESTIMATED_COST_PER_CREDIT_USD=0.0
+# Optional commercial fallback:
+FASHN_API_KEY=
+FASHN_API_BASE_URL=https://api.fashn.ai/v1
 ```
 
 ### Database Migrations

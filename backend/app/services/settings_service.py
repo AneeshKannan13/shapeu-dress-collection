@@ -31,9 +31,11 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     # AI Fashion Studio (Virtual Try-On & Colour Intelligence) Global Controls
     "ai_features_enabled": True,
     "virtual_tryon_global_enabled": True,
-    "fashn_model_name": "tryon-v1.6",
+    "tryon_provider": "fashn_vton_1_5",  # fashn_vton_1_5 (free open-source) | fashn_api (paid key)
+    "fashn_vton_space_url": "",
+    "fashn_model_name": "fashn-v1.5",
     "fashn_generation_mode": "balanced",  # performance | balanced | quality
-    "tryon_daily_limit_per_customer": 3,
+    "tryon_daily_limit_per_customer": 10,
     "tryon_max_upload_mb": 10,
     "tryon_daily_spend_limit_usd": 10.0,
     "tryon_monthly_spend_limit_usd": 100.0,

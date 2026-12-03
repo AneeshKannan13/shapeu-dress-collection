@@ -16,7 +16,8 @@ MAX_VIDEO_BYTES = 50 * 1024 * 1024  # 50 MB
 
 
 def _ensure_local_dir(subdir: str) -> Path:
-    base = Path(settings.LOCAL_STORAGE_PATH).resolve()
+    live_settings = get_settings()
+    base = Path(live_settings.LOCAL_STORAGE_PATH).resolve()
     target = (base / subdir).resolve()
     if not str(target).startswith(str(base)):
         raise HTTPException(status_code=400, detail="Invalid storage path")
@@ -76,23 +77,24 @@ async def save_validated_image(file: UploadFile, folder: str = "products") -> Tu
         )
         return uploaded.url, storage_key, width, height, cleaned_bytes
 
-    if settings.STORAGE_BACKEND == "s3" and settings.S3_BUCKET_NAME:
+    live_settings = get_settings()
+    if live_settings.STORAGE_BACKEND == "s3" and live_settings.S3_BUCKET_NAME:
         import boto3
 
         s3 = boto3.client(
             "s3",
-            region_name=settings.S3_REGION,
-            endpoint_url=settings.S3_ENDPOINT_URL or None,
-            aws_access_key_id=settings.S3_ACCESS_KEY_ID or None,
-            aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY or None,
+            region_name=live_settings.S3_REGION,
+            endpoint_url=live_settings.S3_ENDPOINT_URL or None,
+            aws_access_key_id=live_settings.S3_ACCESS_KEY_ID or None,
+            aws_secret_access_key=live_settings.S3_SECRET_ACCESS_KEY or None,
         )
         s3.put_object(
-            Bucket=settings.S3_BUCKET_NAME,
+            Bucket=live_settings.S3_BUCKET_NAME,
             Key=storage_key,
             Body=cleaned_bytes,
             ContentType="image/webp",
         )
-        base_url = settings.PUBLIC_STORAGE_BASE_URL.rstrip("/")
+        base_url = live_settings.PUBLIC_STORAGE_BASE_URL.rstrip("/")
         return f"{base_url}/{storage_key}", storage_key, width, height, cleaned_bytes
 
     target_dir = _ensure_local_dir(folder)
@@ -100,25 +102,65 @@ async def save_validated_image(file: UploadFile, folder: str = "products") -> Tu
     with open(file_path, "wb") as f:
         f.write(cleaned_bytes)
 
-    base_url = settings.PUBLIC_STORAGE_BASE_URL.rstrip("/")
+    base_url = live_settings.PUBLIC_STORAGE_BASE_URL.rstrip("/")
     return f"{base_url}/{storage_key}", storage_key, width, height, cleaned_bytes
 
 
 def read_stored_image_bytes(storage_key_or_url: str) -> bytes:
-    """Loads stored image bytes for internal AI processing."""
+    """Loads stored image bytes for internal AI processing (supports local disk, data URIs, frontend assets, and HTTPS)."""
+    import base64
+
     if not storage_key_or_url:
         raise ValueError("Empty image reference")
+
+    if storage_key_or_url.startswith("data:image/") and ";base64," in storage_key_or_url:
+        _, b64_part = storage_key_or_url.split(";base64,", 1)
+        return base64.b64decode(b64_part)
+
+    live_settings = get_settings()
+    base = Path(live_settings.LOCAL_STORAGE_PATH).resolve()
+
+    # Check local /media/ disk storage before attempting network fetch (covers localhost & tests)
+    if "/media/" in storage_key_or_url:
+        rel_key = storage_key_or_url.split("/media/", 1)[1].lstrip("/")
+        candidate = (base / rel_key).resolve()
+        if str(candidate).startswith(str(base)) and candidate.is_file():
+            return candidate.read_bytes()
+
+    # Check relative frontend static images (e.g. /images/products/...)
+    if storage_key_or_url.startswith("/"):
+        repo_root = Path(__file__).resolve().parents[3]
+        public_candidate = (repo_root / "frontend" / "public" / storage_key_or_url.lstrip("/")).resolve()
+        public_root = (repo_root / "frontend" / "public").resolve()
+        if str(public_candidate).startswith(str(public_root)) and public_candidate.is_file():
+            return public_candidate.read_bytes()
+
     if storage_key_or_url.startswith("http://") or storage_key_or_url.startswith("https://"):
         import httpx
 
-        resp = httpx.get(storage_key_or_url, timeout=15.0)
+        resp = httpx.get(
+            storage_key_or_url,
+            timeout=15.0,
+            follow_redirects=True,
+            headers={"User-Agent": "ShapeU-VirtualStudio/1.5"},
+        )
         resp.raise_for_status()
         return resp.content
-    base = Path(settings.LOCAL_STORAGE_PATH).resolve()
-    key = storage_key_or_url
-    if "/media/" in key:
-        key = key.split("/media/", 1)[1]
-    key = key.lstrip("/")
+
+    if storage_key_or_url.startswith("/") and live_settings.FRONTEND_URL:
+        import httpx
+
+        full_url = f"{live_settings.FRONTEND_URL.rstrip('/')}{storage_key_or_url}"
+        resp = httpx.get(
+            full_url,
+            timeout=15.0,
+            follow_redirects=True,
+            headers={"User-Agent": "ShapeU-VirtualStudio/1.5"},
+        )
+        resp.raise_for_status()
+        return resp.content
+
+    key = storage_key_or_url.lstrip("/")
     candidate = (base / key).resolve()
     if str(candidate).startswith(str(base)) and candidate.is_file():
         return candidate.read_bytes()

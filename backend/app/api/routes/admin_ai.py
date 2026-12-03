@@ -29,6 +29,8 @@ router = APIRouter(prefix="/admin", tags=["Administrator AI Fashion Studio"])
 AI_CONFIG_KEYS = [
     "ai_features_enabled",
     "virtual_tryon_global_enabled",
+    "tryon_provider",
+    "fashn_vton_space_url",
     "fashn_model_name",
     "fashn_generation_mode",
     "tryon_daily_limit_per_customer",
@@ -51,7 +53,7 @@ def admin_get_ai_settings(
     all_cfg = get_all_settings(db)
     svc = FashnTryOnService(db)
     out = {k: all_cfg.get(k) for k in AI_CONFIG_KEYS}
-    out["fashn_api_configured"] = bool(svc.api_key)
+    out["fashn_api_configured"] = (svc.provider == "fashn_vton_1_5") or bool(svc.api_key)
     out["fashn_credits"] = svc.fetch_fashn_credits()
     return out
 
@@ -59,7 +61,9 @@ def admin_get_ai_settings(
 class AISettingsPatchIn(BaseModel):
     ai_features_enabled: Optional[bool] = None
     virtual_tryon_global_enabled: Optional[bool] = None
-    fashn_model_name: Optional[str] = Field(default=None, pattern="^(tryon-v1\\.6|tryon-max)$")
+    tryon_provider: Optional[str] = Field(default=None, pattern="^(fashn_vton_1_5|fashn_api)$")
+    fashn_vton_space_url: Optional[str] = None
+    fashn_model_name: Optional[str] = Field(default=None, pattern="^(fashn-v1\\.5|tryon-v1\\.6|tryon-max)$")
     fashn_generation_mode: Optional[str] = Field(default=None, pattern="^(performance|balanced|quality)$")
     tryon_daily_limit_per_customer: Optional[int] = Field(default=None, ge=0, le=100)
     tryon_max_upload_mb: Optional[int] = Field(default=None, ge=1, le=25)
@@ -270,7 +274,8 @@ def admin_get_ai_analytics(
         "daily_spend_limit_usd": daily_limit_usd,
         "monthly_spend_limit_usd": monthly_limit_usd,
         "spending_alert": spending_alert,
-        "fashn_api_configured": bool(svc.api_key),
+        "fashn_api_configured": (svc.provider == "fashn_vton_1_5") or bool(svc.api_key),
+        "provider": svc.provider,
         "fashn_credits": svc.fetch_fashn_credits(),
         "most_tried_products": top_products,
         "most_tried_colours": top_colours,

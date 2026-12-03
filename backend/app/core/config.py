@@ -58,15 +58,24 @@ class Settings(BaseSettings):
     AI_CONFIDENCE_REVIEW_THRESHOLD: float = 0.68
     AI_SELFIE_MAX_MB: int = 5
 
-    # FASHN Virtual Try-On API (Secret stays strictly server-side)
+    # Virtual Try-On Provider:
+    # - "fashn_vton_1_5" (DEFAULT, 100% Free Apache-2.0 fashn-AI/fashn-vton-1.5 via self-hosted GPU or HF ZeroGPU Spaces)
+    # - "fashn_api" (Optional paid FASHN Developer API when FASHN_API_KEY is configured)
+    TRYON_PROVIDER: str = "fashn_vton_1_5"
+    VTON_SELF_HOSTED_URL: str = ""
+    FASHN_VTON_SPACE_URLS: str = (
+        "https://merve-fashn-vton-1-5.hf.space,"
+        "https://nymbo-fashn-vton-1-5.hf.space,"
+        "https://fashn-ai-fashn-vton-1-5.hf.space"
+    )
     FASHN_API_KEY: str = ""
     FASHN_API_BASE_URL: str = "https://api.fashn.ai/v1"
-    FASHN_MODEL_NAME: str = "tryon-v1.6"
+    FASHN_MODEL_NAME: str = "fashn-vton-1.5"
     TRYON_MAX_UPLOAD_MB: int = 10
     TRYON_POLL_INTERVAL_SECONDS: float = 2.0
-    TRYON_REQUEST_TIMEOUT_SECONDS: float = 30.0
-    TRYON_DEFAULT_DAILY_LIMIT: int = 3
-    TRYON_ESTIMATED_COST_PER_CREDIT_USD: float = 0.075
+    TRYON_REQUEST_TIMEOUT_SECONDS: float = 55.0
+    TRYON_DEFAULT_DAILY_LIMIT: int = 10
+    TRYON_ESTIMATED_COST_PER_CREDIT_USD: float = 0.0
 
     @property
     def cors_origins(self) -> List[str]:

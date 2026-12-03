@@ -1,8 +1,9 @@
 """
-Tests for FASHN Virtual Fitting Studio (tryon-v1.6), My Colour Palette, Session Isolation,
-Spending Limits, Admin AI Fashion Studio RBAC, and Cart Integration.
+Tests for Free Open-Source FASHN VTON v1.5 Virtual Fitting Studio (+ optional fashn_api),
+My Colour Palette, Session Isolation, Spending Limits, Admin AI Fashion Studio RBAC, and Cart Integration.
 """
 import io
+import json
 import os
 import sys
 from pathlib import Path
@@ -23,7 +24,8 @@ TEST_MEDIA_DIR = BACKEND_DIR / "storage" / "test_tryon_uploads"
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_FILE.as_posix()}"
 os.environ["LOCAL_STORAGE_PATH"] = str(TEST_MEDIA_DIR)
 os.environ["AI_SERVICE_URL"] = ""
-os.environ["FASHN_API_KEY"] = "test-fashn-server-secret"
+os.environ["TRYON_PROVIDER"] = "fashn_vton_1_5"
+os.environ["FASHN_API_KEY"] = ""
 
 from app.core.config import get_settings
 
@@ -206,10 +208,34 @@ def test_tryon_generation_polling_isolation_save_delete_and_cart(tryon_env):
     sess_a = {"X-Session-Token": "customer-session-A"}
     sess_b = {"X-Session-Token": "customer-session-B"}
 
-    # Mock FASHN HTTP client calls cleanly (without touching FastAPI TestClient.post/get)
-    status_calls = {"n": 0}
+    # 1) Quota must confirm zero-payment open-source engine even without FASHN_API_KEY
+    q_res = tc.get("/api/try-on/quota", headers=sess_a)
+    assert q_res.status_code == 200
+    q_data = q_res.json()
+    assert q_data["api_configured"] is True
+    assert q_data["requires_payment"] is False
+    assert q_data["provider"] == "fashn_vton_1_5"
 
-    class FakeFashnClient:
+    webp_bytes = _make_photo_bytes(rgb=(190, 160, 140), size=(96, 128), fmt="WEBP")
+
+    class FakeStreamResponse:
+        status_code = 200
+
+        def __init__(self, lines):
+            self._lines = lines
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def iter_lines(self):
+            for ln in self._lines:
+                yield ln
+
+    # Mock Gradio 5 FASHN VTON v1.5 Space HTTP client cleanly
+    class FakeFreeVtonClient:
         def __init__(self, *args, **kwargs):
             pass
 
@@ -219,23 +245,30 @@ def test_tryon_generation_polling_isolation_save_delete_and_cart(tryon_env):
         def __exit__(self, *args):
             return False
 
-        def post(self, url, headers=None, json=None):
-            assert json["model_name"] == "tryon-v1.6"
-            assert json["inputs"]["moderation_level"] == "conservative"
-            assert json["inputs"]["num_samples"] == 1
-            return httpx.Response(200, json={"id": "fashn-pred-101", "error": None})
+        def post(self, url, headers=None, json=None, files=None):
+            if url.endswith("/gradio_api/upload"):
+                return httpx.Response(200, json=["/tmp/gradio/person.jpg", "/tmp/gradio/garment.jpg"])
+            assert url.endswith("/gradio_api/call/try_on")
+            assert len(json["data"]) == 8
+            return httpx.Response(200, json={"event_id": "ev-vton-101"})
 
-        def get(self, url, headers=None):
-            status_calls["n"] += 1
-            if status_calls["n"] == 1:
-                return httpx.Response(200, json={"id": "fashn-pred-101", "status": "processing", "error": None})
-            return httpx.Response(
-                200,
-                headers={"x-fashn-credits-used": "1"},
-                json={"id": "fashn-pred-101", "status": "completed", "output": ["https://cdn.fashn.ai/fashn-pred-101/out_0.jpeg"], "error": None},
+        def stream(self, method, url, headers=None, timeout=None):
+            payload = json.dumps([{"url": "https://merve-fashn-vton-1-5.hf.space/gradio_api/file=/tmp/out.webp"}])
+            return FakeStreamResponse(
+                [
+                    "event: generating",
+                    "data: null",
+                    "event: complete",
+                    f"data: {payload}",
+                ]
             )
 
-    with patch("app.services.fashn_tryon.httpx.Client", FakeFashnClient):
+        def get(self, url, headers=None):
+            if url.endswith("/tmp/out.webp"):
+                return httpx.Response(200, headers={"content-type": "image/webp"}, content=webp_bytes)
+            return httpx.Response(200, content=b"ok")
+
+    with patch("app.services.fashn_tryon.httpx.Client", FakeFreeVtonClient):
         gen = tc.post(
             "/api/try-on/generate",
             headers=sess_a,
@@ -249,22 +282,17 @@ def test_tryon_generation_polling_isolation_save_delete_and_cart(tryon_env):
         )
         assert gen.status_code == 202
         job_id = gen.json()["job_id"]
-        assert gen.json()["status"] == "starting"
+        assert gen.json()["status"] in ("starting", "in_queue", "processing")
 
         # Session B MUST NOT be able to view Session A's generation (customer session isolation)
         iso = tc.get(f"/api/try-on/status/{job_id}", headers=sess_b)
         assert iso.status_code == 403
 
-        # Poll 1: processing
+        # SSE stream completes with free base64 WebP result and zero cost
         st1 = tc.get(f"/api/try-on/status/{job_id}", headers=sess_a)
         assert st1.status_code == 200
-        assert st1.json()["status"] == "processing"
-
-        # Poll 2: completed
-        st2 = tc.get(f"/api/try-on/status/{job_id}", headers=sess_a)
-        assert st2.status_code == 200
-        assert st2.json()["status"] == "completed"
-        assert st2.json()["result_image_url"].startswith("https://cdn.fashn.ai/")
+        assert st1.json()["status"] == "completed"
+        assert st1.json()["result_image_url"].startswith("data:image/webp;base64,")
 
         # Save look privately with consent
         sv = tc.post(f"/api/try-on/session/{job_id}/save", headers=sess_a, data={"save_consent": "true"})
@@ -290,7 +318,24 @@ def test_tryon_generation_polling_isolation_save_delete_and_cart(tryon_env):
 def test_out_of_credits_and_missing_key_never_fake_success(tryon_env):
     tc: TestClient = tryon_env["client"]
     p_ok = tryon_env["product_ok"]
+    admin_h = tryon_env["admin_headers"]
     sess_c = {"X-Session-Token": "customer-session-C"}
+
+    # Temporarily switch to commercial fashn_api with empty key -> must never fake success
+    sw = tc.patch(
+        "/api/admin/ai/settings",
+        headers=admin_h,
+        json={"tryon_provider": "fashn_api", "fashn_model_name": "tryon-v1.6"},
+    )
+    assert sw.status_code == 200
+
+    res_no_key = tc.post(
+        "/api/try-on/generate",
+        headers=sess_c,
+        data={"product_id": p_ok["id"], "consent_confirmed": "true", "adult_self_confirmed": "true"},
+        files={"file": ("c0.jpg", _make_photo_bytes(), "image/jpeg")},
+    )
+    assert res_no_key.status_code == 503
 
     class FakeOutOfCreditsClient:
         def __init__(self, *args, **kwargs):
@@ -305,15 +350,25 @@ def test_out_of_credits_and_missing_key_never_fake_success(tryon_env):
         def post(self, url, headers=None, json=None):
             return httpx.Response(429, json={"error": "OutOfCredits", "message": "No credits remaining"})
 
-    with patch("app.services.fashn_tryon.httpx.Client", FakeOutOfCreditsClient):
-        res = tc.post(
-            "/api/try-on/generate",
-            headers=sess_c,
-            data={"product_id": p_ok["id"], "consent_confirmed": "true", "adult_self_confirmed": "true"},
-            files={"file": ("c.jpg", _make_photo_bytes(), "image/jpeg")},
+    try:
+        with patch.dict(os.environ, {"FASHN_API_KEY": "test-fashn-server-secret"}):
+            get_settings.cache_clear()
+            with patch("app.services.fashn_tryon.httpx.Client", FakeOutOfCreditsClient):
+                res = tc.post(
+                    "/api/try-on/generate",
+                    headers=sess_c,
+                    data={"product_id": p_ok["id"], "consent_confirmed": "true", "adult_self_confirmed": "true"},
+                    files={"file": ("c.jpg", _make_photo_bytes(), "image/jpeg")},
+                )
+                assert res.status_code == 429
+                assert "credits" in res.json()["detail"].lower()
+    finally:
+        get_settings.cache_clear()
+        tc.patch(
+            "/api/admin/ai/settings",
+            headers=admin_h,
+            json={"tryon_provider": "fashn_vton_1_5", "fashn_model_name": "fashn-v1.5"},
         )
-        assert res.status_code == 429
-        assert "credits" in res.json()["detail"].lower()
 
 
 def test_admin_ai_fashion_studio_permissions_settings_and_analytics(tryon_env):

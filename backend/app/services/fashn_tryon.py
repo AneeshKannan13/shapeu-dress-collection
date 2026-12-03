@@ -1,19 +1,26 @@
 """
-FashnTryOnService — Real FASHN AI Virtual Try-On (tryon-v1.6) backend service.
+FashnTryOnService — Supports Open-Source FASHN VTON v1.5 (https://github.com/fashn-AI/fashn-vton-1.5)
+by default with ZERO API fees, plus optional FASHN Developer API when configured.
 
-Security, Privacy & Cost Controls:
-- Reads FASHN_API_KEY strictly from server environment variables; never exposed client-side.
-- Strips EXIF metadata, validates actual image bytes (JPG, JPEG, PNG, WebP) and dimensions.
-- Transfers customer photo safely via compressed RGB JPEG data URI (never stored permanently by default).
-- Enforces per-user / per-session daily quotas, IP abuse protection, concurrency caps,
-  duplicate-request caching, daily & monthly spending limits, and strict session ownership.
-- Never fabricates outputs when FASHN API is unconfigured, out of credits, or returns errors.
+Providers:
+1. "fashn_vton_1_5" (DEFAULT, Free Apache-2.0 open-source model):
+   - First checks self-hosted `VTON_SELF_HOSTED_URL` (`vton_service/` running `fashn-AI/fashn-vton-1.5`).
+   - Otherwise submits to public/cloned open-source `fashn-vton-1.5` Gradio Spaces
+     (`/gradio_api/upload` -> `/gradio_api/call/try_on` -> SSE output stream) with automatic mirror failover.
+2. "fashn_api" (Optional commercial cloud API when `FASHN_API_KEY` is explicitly configured).
+
+Security & Privacy:
+- Validates JPG/JPEG/PNG/WebP bytes & dimensions, strips EXIF metadata, resizes cleanly.
+- Never persists raw customer photographs permanently by default.
+- Enforces quotas, IP protection, concurrency caps, and strict session ownership.
+- Never fabricates AI images when inference fails.
 """
 from __future__ import annotations
 
 import base64
 import hashlib
 import io
+import json
 import os
 import time
 from datetime import datetime, timedelta, timezone
@@ -32,7 +39,6 @@ from app.core.storage import read_stored_image_bytes
 from app.models.models import (
     AIUsageLog,
     Product,
-    ProductImage,
     ProductVariant,
     VirtualTryOnSession,
 )
@@ -51,27 +57,51 @@ CATEGORY_MAP_BY_SLUG = {
     "maxi-dresses": "one-pieces",
     "gowns": "one-pieces",
     "dresses": "one-pieces",
-    "two-piece-sets": "auto",
+    "two-piece-sets": "one-pieces",
     "three-piece-sets": "one-pieces",
     "festive-collections": "one-pieces",
 }
-COMPLEX_ETHNIC_SLUGS = {"three-piece-sets", "festive-collections", "sarees", "lehengas"}
 
 
 class FashnTryOnService:
-    """Service layer wrapping FASHN AI API v1 (`tryon-v1.6`) with quota, safety, and audit controls."""
+    """Service layer powering My Virtual Fitting Studio via open-source FASHN VTON v1.5 (zero payment) or optional FASHN Cloud API."""
 
     def __init__(self, db: Session):
         self.db = db
         self.site_settings = get_all_settings(db)
         self.api_key = (settings.FASHN_API_KEY or os.getenv("FASHN_API_KEY") or "").strip()
+        self.provider = str(self.site_settings.get("tryon_provider") or settings.TRYON_PROVIDER or "fashn_vton_1_5")
+        if self.provider not in ("fashn_vton_1_5", "fashn_api"):
+            self.provider = "fashn_vton_1_5"
+
+        self.self_hosted_url = (settings.VTON_SELF_HOSTED_URL or os.getenv("VTON_SELF_HOSTED_URL") or "").strip().rstrip("/")
         self.base_url = settings.FASHN_API_BASE_URL.rstrip("/")
-        self.model_name = str(self.site_settings.get("fashn_model_name") or settings.FASHN_MODEL_NAME or "tryon-v1.6")
+        self.model_name = (
+            "fashn-v1.5"
+            if self.provider == "fashn_vton_1_5"
+            else str(self.site_settings.get("fashn_model_name") or "tryon-v1.6")
+        )
         self.generation_mode = str(self.site_settings.get("fashn_generation_mode") or "balanced")
         if self.generation_mode not in ("performance", "balanced", "quality"):
             self.generation_mode = "balanced"
-        self.timeout_s = float(settings.TRYON_REQUEST_TIMEOUT_SECONDS or 30.0)
-        self.cost_per_credit_usd = Decimal(str(settings.TRYON_ESTIMATED_COST_PER_CREDIT_USD or 0.075))
+        self.timeout_s = float(settings.TRYON_REQUEST_TIMEOUT_SECONDS or 55.0)
+        self.cost_per_credit_usd = (
+            Decimal("0.0000")
+            if self.provider == "fashn_vton_1_5"
+            else Decimal(str(settings.TRYON_ESTIMATED_COST_PER_CREDIT_USD or 0.075))
+        )
+
+    def _space_candidates(self) -> List[str]:
+        candidates: List[str] = []
+        custom = str(self.site_settings.get("fashn_vton_space_url") or "").strip().rstrip("/")
+        if custom:
+            candidates.append(custom)
+        raw_list = os.getenv("FASHN_VTON_SPACE_URLS") or settings.FASHN_VTON_SPACE_URLS
+        for item in raw_list.split(","):
+            clean = item.strip().rstrip("/")
+            if clean and clean not in candidates:
+                candidates.append(clean)
+        return candidates
 
     @staticmethod
     def hash_ip(ip: Optional[str]) -> str:
@@ -81,18 +111,14 @@ class FashnTryOnService:
     @staticmethod
     def resolve_fashn_category(product: Product) -> str:
         explicit = (getattr(product, "fashn_category", None) or "").strip().lower()
-        if explicit in ("auto", "tops", "bottoms", "one-pieces") and explicit != "auto":
+        if explicit in ("tops", "bottoms", "one-pieces"):
             return explicit
         if product.category and product.category.slug in CATEGORY_MAP_BY_SLUG:
             return CATEGORY_MAP_BY_SLUG[product.category.slug]
-        return explicit if explicit in ("auto", "tops", "bottoms", "one-pieces") else "auto"
+        return "one-pieces"
 
     @staticmethod
     def resolve_variant_garment_image(product: Product, variant: Optional[ProductVariant]) -> Tuple[Optional[str], Optional[str]]:
-        """
-        Resolve actual garment image associated with selected colour variant.
-        Never recolours unrelated imagery.
-        """
         if variant and getattr(variant, "garment_image_url", None):
             return variant.garment_image_url, variant.colour_name
 
@@ -128,11 +154,8 @@ class FashnTryOnService:
             )
         return True, None
 
-    def validate_and_prepare_customer_photo(self, raw_bytes: bytes) -> Tuple[str, str]:
-        """
-        Validates JPG/JPEG/PNG/WebP bytes, dimensions, strips EXIF, compresses to <= 1296px JPEG,
-        and returns (base64_data_uri, sha256_input_hash). Does not persist photo to disk.
-        """
+    def validate_and_prepare_customer_photo_bytes(self, raw_bytes: bytes) -> Tuple[bytes, str]:
+        """Validates JPG/JPEG/PNG/WebP bytes, dimensions, strips EXIF, compresses to <= 1296px JPEG."""
         max_mb = int(self.site_settings.get("tryon_max_upload_mb") or settings.TRYON_MAX_UPLOAD_MB or 10)
         if not raw_bytes or len(raw_bytes) > max_mb * 1024 * 1024:
             raise HTTPException(
@@ -149,7 +172,6 @@ class FashnTryOnService:
                     status_code=400,
                     detail="Unsupported photo format. Please upload JPG, JPEG, PNG, or WebP.",
                 )
-            # Apply safe orientation only (no facial/skin/body modification) then strip EXIF
             img = ImageOps.exif_transpose(img).convert("RGB")
             w, h = img.size
             if w < 180 or h < 220:
@@ -162,8 +184,7 @@ class FashnTryOnService:
                     status_code=400,
                     detail="Photo dimensions exceed maximum allowed size (8000 px).",
                 )
-            # FASHN processes at up to 864x1296; resize preserving aspect ratio
-            img.thumbnail((1080, 1296), Image.Resampling.LANCZOS)
+            img.thumbnail((864, 1296), Image.Resampling.LANCZOS)
             out = io.BytesIO()
             img.save(out, format="JPEG", quality=88, optimize=True)
             cleaned = out.getvalue()
@@ -173,32 +194,26 @@ class FashnTryOnService:
             raise HTTPException(status_code=400, detail="Invalid or corrupted image file.") from exc
 
         img_hash = hashlib.sha256(cleaned).hexdigest()
-        b64 = base64.b64encode(cleaned).decode("ascii")
-        return f"data:image/jpeg;base64,{b64}", img_hash
+        return cleaned, img_hash
 
-    def prepare_garment_input(self, garment_url: str) -> str:
-        """
-        Ensures FASHN receives either a public HTTPS URL (e.g., Vercel Blob) or a valid base64 data URI
-        when running against localhost/private media.
-        """
+    def load_garment_bytes(self, garment_url: str) -> bytes:
         if not garment_url:
             raise HTTPException(status_code=400, detail="No garment image is available for this colour variant.")
-        parsed = urlparse(garment_url)
-        if parsed.scheme in ("http", "https") and parsed.hostname not in ("localhost", "127.0.0.1"):
-            return garment_url
         try:
             raw = read_stored_image_bytes(garment_url)
             with Image.open(io.BytesIO(raw)) as g_img:
                 g_img = g_img.convert("RGB")
-                g_img.thumbnail((1080, 1296), Image.Resampling.LANCZOS)
+                g_img.thumbnail((864, 1296), Image.Resampling.LANCZOS)
                 buf = io.BytesIO()
                 g_img.save(buf, format="JPEG", quality=90)
-                encoded = base64.b64encode(buf.getvalue()).decode("ascii")
-                return f"data:image/jpeg;base64,{encoded}"
-        except Exception:
-            if parsed.scheme in ("http", "https"):
-                return garment_url
-            raise HTTPException(status_code=400, detail="Unable to load garment reference image for try-on.")
+                return buf.getvalue()
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="Unable to load the garment image for virtual try-on. Please retry in a moment.",
+            ) from exc
 
     def get_quota_status(
         self,
@@ -206,7 +221,7 @@ class FashnTryOnService:
         session_token: Optional[str],
         ip_hash: str,
     ) -> Dict[str, Any]:
-        daily_limit = int(self.site_settings.get("tryon_daily_limit_per_customer") or settings.TRYON_DEFAULT_DAILY_LIMIT or 3)
+        daily_limit = int(self.site_settings.get("tryon_daily_limit_per_customer") or settings.TRYON_DEFAULT_DAILY_LIMIT or 10)
         now = datetime.now(timezone.utc)
         day_start = now - timedelta(hours=24)
 
@@ -223,7 +238,9 @@ class FashnTryOnService:
 
         used_today = int(q.count() or 0)
         remaining = max(0, daily_limit - used_today)
+        api_ready = (self.provider == "fashn_vton_1_5") or bool(self.api_key)
         return {
+            "provider": self.provider,
             "daily_limit": daily_limit,
             "used_today": used_today,
             "remaining_today": remaining,
@@ -233,7 +250,8 @@ class FashnTryOnService:
             "max_upload_mb": int(self.site_settings.get("tryon_max_upload_mb") or 10),
             "model_name": self.model_name,
             "mode": self.generation_mode,
-            "api_configured": bool(self.api_key),
+            "api_configured": api_ready,
+            "requires_payment": False if self.provider == "fashn_vton_1_5" else True,
         }
 
     def check_quotas_and_budgets(
@@ -257,10 +275,8 @@ class FashnTryOnService:
 
         now = datetime.now(timezone.utc)
         day_start = now - timedelta(hours=24)
-        month_start = now - timedelta(days=30)
 
-        # IP-based abuse ceiling (protects against anonymous session token rotation)
-        ip_cap = max(quota["daily_limit"] * 3, 9)
+        ip_cap = max(quota["daily_limit"] * 3, 20)
         ip_count = (
             self.db.query(func.count(VirtualTryOnSession.id))
             .filter(
@@ -277,11 +293,10 @@ class FashnTryOnService:
                 detail="Too many Virtual Try-On requests from this network today. Please try again later.",
             )
 
-        # Per-user concurrency check
         max_conc = int(self.site_settings.get("tryon_concurrency_per_user") or 2)
         active_q = self.db.query(VirtualTryOnSession).filter(
             VirtualTryOnSession.status.in_(("queued", "starting", "in_queue", "processing")),
-            VirtualTryOnSession.created_at >= now - timedelta(minutes=10),
+            VirtualTryOnSession.created_at >= now - timedelta(minutes=3),
         )
         if user_id:
             active_q = active_q.filter(VirtualTryOnSession.user_id == user_id)
@@ -295,32 +310,32 @@ class FashnTryOnService:
                 detail="Another virtual fitting is currently generating. Please wait a moment for it to finish.",
             )
 
-        # Daily & Monthly spending budgets
-        daily_spend = (
-            self.db.query(func.coalesce(func.sum(AIUsageLog.estimated_cost_usd), 0))
-            .filter(AIUsageLog.action_type == "try_on", AIUsageLog.created_at >= day_start)
-            .scalar()
-            or Decimal("0")
-        )
-        daily_budget = Decimal(str(self.site_settings.get("tryon_daily_spend_limit_usd") or 10.0))
-        if daily_budget > 0 and Decimal(str(daily_spend)) >= daily_budget:
-            raise HTTPException(
-                status_code=503,
-                detail="Virtual Fitting Studio has reached today's store processing budget. Please try again tomorrow.",
+        if self.provider == "fashn_api":
+            month_start = now - timedelta(days=30)
+            daily_spend = (
+                self.db.query(func.coalesce(func.sum(AIUsageLog.estimated_cost_usd), 0))
+                .filter(AIUsageLog.action_type == "try_on", AIUsageLog.created_at >= day_start)
+                .scalar()
+                or Decimal("0")
             )
-
-        monthly_spend = (
-            self.db.query(func.coalesce(func.sum(AIUsageLog.estimated_cost_usd), 0))
-            .filter(AIUsageLog.action_type == "try_on", AIUsageLog.created_at >= month_start)
-            .scalar()
-            or Decimal("0")
-        )
-        monthly_budget = Decimal(str(self.site_settings.get("tryon_monthly_spend_limit_usd") or 100.0))
-        if monthly_budget > 0 and Decimal(str(monthly_spend)) >= monthly_budget:
-            raise HTTPException(
-                status_code=503,
-                detail="Virtual Fitting Studio is temporarily paused because the monthly AI budget limit was reached.",
+            daily_budget = Decimal(str(self.site_settings.get("tryon_daily_spend_limit_usd") or 10.0))
+            if daily_budget > 0 and Decimal(str(daily_spend)) >= daily_budget:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Virtual Fitting Studio has reached today's store processing budget.",
+                )
+            monthly_spend = (
+                self.db.query(func.coalesce(func.sum(AIUsageLog.estimated_cost_usd), 0))
+                .filter(AIUsageLog.action_type == "try_on", AIUsageLog.created_at >= month_start)
+                .scalar()
+                or Decimal("0")
             )
+            monthly_budget = Decimal(str(self.site_settings.get("tryon_monthly_spend_limit_usd") or 100.0))
+            if monthly_budget > 0 and Decimal(str(monthly_spend)) >= monthly_budget:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Virtual Fitting Studio monthly budget limit was reached.",
+                )
 
     def find_reusable_session(
         self,
@@ -330,7 +345,6 @@ class FashnTryOnService:
         variant_id: Optional[str],
         input_hash: str,
     ) -> Optional[VirtualTryOnSession]:
-        """Duplicate-request protection: reuse non-expired completed result in the same private session."""
         now = datetime.now(timezone.utc)
         q = self.db.query(VirtualTryOnSession).filter(
             VirtualTryOnSession.product_id == product_id,
@@ -391,31 +405,202 @@ class FashnTryOnService:
             "Content-Type": "application/json",
         }
 
-    def _post_with_retry(self, url: str, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
-        last_exc: Optional[Exception] = None
-        for attempt in range(2):
-            try:
-                with httpx.Client(timeout=self.timeout_s) as client:
-                    resp = client.post(url, headers=self._headers(), json=payload)
-                data = {}
+    def _steps_for_mode(self) -> int:
+        if self.generation_mode == "performance":
+            return 16
+        if self.generation_mode == "quality":
+            return 36
+        return 25
+
+    def _submit_self_hosted_vton(
+        self,
+        person_bytes: bytes,
+        garment_bytes: bytes,
+        fashn_cat: str,
+        photo_type: str,
+    ) -> str:
+        """Calls local/self-hosted GPU `vton_service/` running open-source fashn-vton-1.5 directly."""
+        with httpx.Client(timeout=self.timeout_s) as client:
+            resp = client.post(
+                f"{self.self_hosted_url}/try-on",
+                data={
+                    "category": fashn_cat,
+                    "garment_photo_type": "flat-lay" if photo_type == "flat-lay" else "model",
+                    "num_timesteps": str(self._steps_for_mode()),
+                },
+                files=[
+                    ("person_image", ("person.jpg", person_bytes, "image/jpeg")),
+                    ("garment_image", ("garment.jpg", garment_bytes, "image/jpeg")),
+                ],
+            )
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Self-hosted VTON error ({resp.status_code}): {resp.text[:200]}")
+        data = resp.json()
+        return str(data["result_data_uri"])
+
+    def _submit_vton_hf_space(
+        self,
+        person_bytes: bytes,
+        garment_bytes: bytes,
+        fashn_cat: str,
+        photo_type: str,
+    ) -> Tuple[str, str]:
+        """
+        Submits a free open-source fashn-AI/fashn-vton-1.5 inference job to Gradio Spaces
+        with automatic mirror failover when a shared queue is full.
+        Returns (space_url, event_id).
+        """
+        g_type = "flat-lay" if photo_type == "flat-lay" else "model"
+        steps = self._steps_for_mode()
+        last_err = "All open-source FASHN VTON v1.5 queues are currently busy."
+
+        with httpx.Client(timeout=25.0, follow_redirects=True) as client:
+            for space_url in self._space_candidates():
                 try:
-                    data = resp.json()
+                    up = client.post(
+                        f"{space_url}/gradio_api/upload",
+                        files=[
+                            ("files", ("person.jpg", person_bytes, "image/jpeg")),
+                            ("files", ("garment.jpg", garment_bytes, "image/jpeg")),
+                        ],
+                    )
+                    if up.status_code != 200:
+                        last_err = f"{space_url} upload HTTP {up.status_code}"
+                        continue
+                    paths = up.json()
+                    if not isinstance(paths, list) or len(paths) < 2:
+                        continue
+
+                    payload = {
+                        "data": [
+                            {"path": paths[0], "meta": {"_type": "gradio.FileData"}},
+                            {"path": paths[1], "meta": {"_type": "gradio.FileData"}},
+                            fashn_cat,
+                            g_type,
+                            steps,
+                            1.5,
+                            42,
+                            True,
+                        ]
+                    }
+                    call = client.post(f"{space_url}/gradio_api/call/try_on", json=payload)
+                    if call.status_code == 200:
+                        ev_id = call.json().get("event_id")
+                        if ev_id:
+                            return space_url, str(ev_id)
+                    else:
+                        last_err = f"Space queue busy ({call.status_code}): {call.text[:140]}"
+                except Exception as exc:
+                    last_err = str(exc)
+
+        raise HTTPException(
+            status_code=503,
+            detail=f"Free open-source FASHN VTON v1.5 runners are currently at capacity. Please retry in a few seconds ({last_err}).",
+        )
+
+    def _poll_vton_hf_space(self, session_obj: VirtualTryOnSession) -> VirtualTryOnSession:
+        raw_ref = session_obj.fashn_prediction_id or ""
+        if "||" not in raw_ref:
+            session_obj.status = "failed"
+            session_obj.error_code = "InvalidEventRef"
+            session_obj.error_message = "Missing FASHN VTON v1.5 event reference."
+            self.db.commit()
+            return session_obj
+
+        space_url, event_id = raw_ref.split("||", 1)
+        sse_url = f"{space_url}/gradio_api/call/try_on/{event_id}"
+
+        now = datetime.now(timezone.utc)
+        created = session_obj.created_at
+        if created and created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+
+        event_name = ""
+        complete_payload: Optional[Any] = None
+        err_payload: Optional[str] = None
+
+        try:
+            with httpx.Client(timeout=httpx.Timeout(self.timeout_s, connect=10.0), follow_redirects=True) as client:
+                with client.stream("GET", sse_url) as resp:
+                    if resp.status_code >= 400:
+                        raise RuntimeError(f"Space returned HTTP {resp.status_code}")
+                    for line in resp.iter_lines():
+                        if not line:
+                            continue
+                        if line.startswith("event:"):
+                            event_name = line[len("event:") :].strip()
+                        elif line.startswith("data:"):
+                            data_str = line[len("data:") :].strip()
+                            if event_name == "complete":
+                                complete_payload = json.loads(data_str)
+                                break
+                            elif event_name == "error":
+                                err_payload = data_str
+                                break
+        except Exception as exc:
+            err_payload = str(exc)
+
+        done_at = datetime.now(timezone.utc)
+        duration_ms = int((done_at - created).total_seconds() * 1000) if created else None
+
+        if complete_payload and isinstance(complete_payload, list):
+            first = complete_payload[0] if complete_payload else None
+            out_url = first.get("url") if isinstance(first, dict) else (first if isinstance(first, str) else None)
+            if out_url:
+                # Download result image server-side into base64 data URI so comparison slider & privacy never depend on temporary Space URLs
+                result_value = out_url
+                try:
+                    with httpx.Client(timeout=20.0, follow_redirects=True) as dl_client:
+                        img_resp = dl_client.get(out_url)
+                        if img_resp.status_code == 200 and img_resp.content:
+                            ctype = img_resp.headers.get("content-type", "image/webp").split(";")[0]
+                            b64 = base64.b64encode(img_resp.content).decode("ascii")
+                            result_value = f"data:{ctype};base64,{b64}"
                 except Exception:
-                    data = {"message": resp.text[:300]}
-                if resp.status_code >= 500 and attempt == 0:
-                    time.sleep(0.8)
-                    continue
-                return resp.status_code, data
-            except (httpx.TimeoutException, httpx.TransportError) as exc:
-                last_exc = exc
-                if attempt == 0:
-                    time.sleep(0.8)
-                    continue
-                raise HTTPException(
-                    status_code=504,
-                    detail="FASHN Virtual Try-On service timed out. Please try again in a moment.",
-                ) from last_exc
-        raise HTTPException(status_code=502, detail="Unable to reach FASHN Virtual Try-On service.")
+                    pass
+
+                session_obj.status = "completed"
+                session_obj.result_image_url = result_value
+                session_obj.credits_used = 0
+                session_obj.duration_ms = duration_ms
+                self._log_usage(
+                    session_obj,
+                    "try_on",
+                    "completed",
+                    session_obj.user_id,
+                    session_obj.session_token,
+                    product_id=session_obj.product_id,
+                    variant_id=session_obj.variant_id,
+                    colour_name=session_obj.colour_name,
+                    credits_used=0,
+                    duration_ms=duration_ms,
+                )
+                self.db.commit()
+                self.db.refresh(session_obj)
+                return session_obj
+
+        session_obj.status = "failed"
+        session_obj.duration_ms = duration_ms
+        session_obj.error_code = "VtonInferenceFailed"
+        session_obj.error_message = (
+            err_payload or "Open-source FASHN VTON v1.5 could not finish generating this look. Please try again."
+        )[:380]
+        self._log_usage(
+            session_obj,
+            "try_on",
+            "failed",
+            session_obj.user_id,
+            session_obj.session_token,
+            product_id=session_obj.product_id,
+            variant_id=session_obj.variant_id,
+            colour_name=session_obj.colour_name,
+            duration_ms=duration_ms,
+            error_code="VtonInferenceFailed",
+            non_sensitive_error=session_obj.error_message,
+        )
+        self.db.commit()
+        self.db.refresh(session_obj)
+        return session_obj
 
     def submit_tryon(
         self,
@@ -441,20 +626,13 @@ class FashnTryOnService:
         if not eligible:
             raise HTTPException(status_code=400, detail=reason or "Virtual Try-On is unavailable for this garment.")
 
-        if not self.api_key:
-            raise HTTPException(
-                status_code=503,
-                detail="FASHN Virtual Try-On API key (FASHN_API_KEY) is not configured yet. Please add FASHN_API_KEY in server environment settings to enable live try-on generation.",
-            )
-
         ip_hash = self.hash_ip(ip_address)
         self.check_quotas_and_budgets(user_id, session_token, ip_hash)
 
-        model_data_uri, input_hash = self.validate_and_prepare_customer_photo(customer_photo_bytes)
+        person_bytes, input_hash = self.validate_and_prepare_customer_photo_bytes(customer_photo_bytes)
         garment_url, colour_name = self.resolve_variant_garment_image(product, variant)
-        garment_input = self.prepare_garment_input(garment_url or "")
+        garment_bytes = self.load_garment_bytes(garment_url or "")
 
-        # Reuse private session result if customer submits identical image + product + variant
         cached = self.find_reusable_session(
             user_id=user_id,
             session_token=session_token,
@@ -467,10 +645,8 @@ class FashnTryOnService:
 
         fashn_cat = self.resolve_fashn_category(product)
         photo_type = getattr(product, "garment_photo_type", "auto") or "auto"
-        if photo_type not in ("auto", "flat-lay", "model"):
-            photo_type = "auto"
-
         retention_hrs = int(self.site_settings.get("tryon_retention_hours") or 24)
+
         session_obj = VirtualTryOnSession(
             user_id=user_id,
             session_token=session_token,
@@ -491,13 +667,63 @@ class FashnTryOnService:
         self.db.add(session_obj)
         self.db.flush()
 
+        # ------------------------------------------------------------------
+        # Path A (DEFAULT): Free Open-Source fashn-AI/fashn-vton-1.5
+        # ------------------------------------------------------------------
+        if self.provider == "fashn_vton_1_5":
+            # 1) Self-hosted GPU microservice (if configured via VTON_SELF_HOSTED_URL)
+            if self.self_hosted_url:
+                t0 = time.monotonic()
+                try:
+                    data_uri = self._submit_self_hosted_vton(person_bytes, garment_bytes, fashn_cat, photo_type)
+                    dur = int((time.monotonic() - t0) * 1000)
+                    session_obj.fashn_prediction_id = "self_hosted||ok"
+                    session_obj.status = "completed"
+                    session_obj.result_image_url = data_uri
+                    session_obj.duration_ms = dur
+                    self._log_usage(
+                        session_obj, "try_on", "completed", user_id, session_token,
+                        product_id=product.id, variant_id=variant.id if variant else None,
+                        colour_name=colour_name, credits_used=0, duration_ms=dur,
+                    )
+                    self.db.commit()
+                    self.db.refresh(session_obj)
+                    return session_obj
+                except Exception:
+                    pass  # Fall through cleanly to Hugging Face open-source Spaces
+
+            # 2) Free Open-Source fashn-vton-1.5 Hugging Face Gradio Space queue
+            space_url, event_id = self._submit_vton_hf_space(person_bytes, garment_bytes, fashn_cat, photo_type)
+            session_obj.fashn_prediction_id = f"{space_url}||{event_id}"
+            session_obj.status = "processing"
+            self._log_usage(
+                session_obj, "try_on", "started", user_id, session_token,
+                product_id=product.id, variant_id=variant.id if variant else None,
+                colour_name=colour_name,
+            )
+            self.db.commit()
+            self.db.refresh(session_obj)
+            return session_obj
+
+        # ------------------------------------------------------------------
+        # Path B (Optional): Commercial FASHN Developer API (requires FASHN_API_KEY)
+        # ------------------------------------------------------------------
+        if not self.api_key:
+            session_obj.status = "failed"
+            session_obj.error_code = "MissingApiKey"
+            session_obj.error_message = "FASHN_API_KEY is not configured. Switch provider to fashn_vton_1_5 for free open-source try-on."
+            self.db.commit()
+            raise HTTPException(status_code=503, detail=session_obj.error_message)
+
+        person_b64 = base64.b64encode(person_bytes).decode("ascii")
+        garment_b64 = base64.b64encode(garment_bytes).decode("ascii")
         payload = {
             "model_name": self.model_name,
             "inputs": {
-                "model_image": model_data_uri,
-                "garment_image": garment_input,
+                "model_image": f"data:image/jpeg;base64,{person_b64}",
+                "garment_image": f"data:image/jpeg;base64,{garment_b64}",
                 "category": fashn_cat,
-                "garment_photo_type": photo_type,
+                "garment_photo_type": photo_type if photo_type in ("auto", "flat-lay", "model") else "auto",
                 "mode": self.generation_mode,
                 "moderation_level": "conservative",
                 "num_samples": 1,
@@ -506,101 +732,73 @@ class FashnTryOnService:
                 "segmentation_free": True,
             },
         }
-
         status_code, resp_data = self._post_with_retry(f"{self.base_url}/run", payload)
-
         if status_code >= 400 or not resp_data.get("id"):
             err_code = str(resp_data.get("error") or f"HTTP_{status_code}")
             err_msg = str(resp_data.get("message") or resp_data.get("detail") or "FASHN request failed.")
-            if err_code == "OutOfCredits":
-                friendly = "The store's Virtual Try-On AI credits are currently exhausted. Please contact support or try later."
-                http_code = 429
-            elif err_code in ("RateLimitExceeded", "ConcurrencyLimitExceeded"):
-                friendly = "Virtual Try-On service is busy right now. Please try again in a few seconds."
-                http_code = 429
-            elif err_code == "UnauthorizedAccess":
-                friendly = "Virtual Try-On API authentication failed. Please verify server FASHN_API_KEY configuration."
-                http_code = 502
-            else:
-                friendly = err_msg
-                http_code = 400 if 400 <= status_code < 500 else 502
-
+            http_code = 429 if err_code in ("OutOfCredits", "RateLimitExceeded", "ConcurrencyLimitExceeded") else (400 if 400 <= status_code < 500 else 502)
             session_obj.status = "failed"
             session_obj.error_code = err_code[:80]
-            session_obj.error_message = friendly[:400]
+            session_obj.error_message = err_msg[:400]
             self._log_usage(
-                session_obj,
-                "try_on",
-                "failed",
-                user_id,
-                session_token,
-                product_id=product.id,
-                variant_id=variant.id if variant else None,
-                colour_name=colour_name,
-                error_code=err_code[:80],
-                non_sensitive_error=friendly,
+                session_obj, "try_on", "failed", user_id, session_token,
+                product_id=product.id, variant_id=variant.id if variant else None,
+                colour_name=colour_name, error_code=err_code[:80], non_sensitive_error=err_msg,
             )
             self.db.commit()
-            raise HTTPException(status_code=http_code, detail=friendly)
+            raise HTTPException(status_code=http_code, detail=err_msg)
 
         session_obj.fashn_prediction_id = str(resp_data["id"])
         session_obj.status = "starting"
         self._log_usage(
-            session_obj,
-            "try_on",
-            "started",
-            user_id,
-            session_token,
-            product_id=product.id,
-            variant_id=variant.id if variant else None,
+            session_obj, "try_on", "started", user_id, session_token,
+            product_id=product.id, variant_id=variant.id if variant else None,
             colour_name=colour_name,
         )
         self.db.commit()
         self.db.refresh(session_obj)
         return session_obj
 
+    def _post_with_retry(self, url: str, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        last_exc: Optional[Exception] = None
+        for attempt in range(2):
+            try:
+                with httpx.Client(timeout=self.timeout_s) as client:
+                    resp = client.post(url, headers=self._headers(), json=payload)
+                data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {"message": resp.text[:300]}
+                if resp.status_code >= 500 and attempt == 0:
+                    time.sleep(0.8)
+                    continue
+                return resp.status_code, data
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                last_exc = exc
+                if attempt == 0:
+                    time.sleep(0.8)
+                    continue
+                raise HTTPException(status_code=504, detail="Virtual Try-On service timed out.") from last_exc
+        raise HTTPException(status_code=502, detail="Unable to reach Virtual Try-On service.")
+
     def poll_status(self, session_obj: VirtualTryOnSession) -> VirtualTryOnSession:
         if session_obj.status in ("completed", "failed", "cancelled") or session_obj.deleted_at is not None:
             return session_obj
 
-        if not session_obj.fashn_prediction_id:
+        if (session_obj.fashn_prediction_id or "").startswith("http"):
+            return self._poll_vton_hf_space(session_obj)
+
+        # Commercial FASHN API fallback polling
+        if not session_obj.fashn_prediction_id or not self.api_key:
             session_obj.status = "failed"
             session_obj.error_code = "MissingPredictionId"
-            session_obj.error_message = "No FASHN prediction ID recorded for this session."
+            session_obj.error_message = "Missing prediction state or FASHN_API_KEY."
             self.db.commit()
             return session_obj
 
-        if not self.api_key:
-            session_obj.status = "failed"
-            session_obj.error_code = "MissingApiKey"
-            session_obj.error_message = "FASHN_API_KEY is not configured."
-            self.db.commit()
-            return session_obj
-
-        try:
-            with httpx.Client(timeout=self.timeout_s) as client:
-                resp = client.get(
-                    f"{self.base_url}/status/{session_obj.fashn_prediction_id}",
-                    headers=self._headers(),
-                )
-        except (httpx.TimeoutException, httpx.TransportError) as exc:
-            raise HTTPException(status_code=504, detail="Timed out polling FASHN try-on status.") from exc
-
-        if resp.status_code == 404:
-            session_obj.status = "failed"
-            session_obj.error_code = "NotFound"
-            session_obj.error_message = "Virtual try-on job expired or was not found on FASHN."
-            self.db.commit()
-            return session_obj
-
+        with httpx.Client(timeout=self.timeout_s) as client:
+            resp = client.get(f"{self.base_url}/status/{session_obj.fashn_prediction_id}", headers=self._headers())
         if resp.status_code >= 400:
-            raise HTTPException(status_code=502, detail="Unable to retrieve try-on status from FASHN.")
-
+            raise HTTPException(status_code=502, detail="Unable to retrieve try-on status.")
         data = resp.json()
         fashn_state = str(data.get("status") or "processing")
-        credits_hdr = resp.headers.get("x-fashn-credits-used")
-        credits_used = int(credits_hdr) if credits_hdr and credits_hdr.isdigit() else 1
-
         if fashn_state in ("starting", "in_queue", "processing"):
             session_obj.status = fashn_state
             self.db.commit()
@@ -612,84 +810,38 @@ class FashnTryOnService:
             created = created.replace(tzinfo=timezone.utc)
         duration_ms = int((now - created).total_seconds() * 1000) if created else None
 
-        if fashn_state == "completed":
-            outputs = data.get("output") or []
-            if not outputs:
-                session_obj.status = "failed"
-                session_obj.error_code = "EmptyOutput"
-                session_obj.error_message = "FASHN completed without returning an image."
-                self._log_usage(
-                    session_obj,
-                    "try_on",
-                    "failed",
-                    session_obj.user_id,
-                    session_obj.session_token,
-                    product_id=session_obj.product_id,
-                    variant_id=session_obj.variant_id,
-                    colour_name=session_obj.colour_name,
-                    duration_ms=duration_ms,
-                    error_code="EmptyOutput",
-                    non_sensitive_error=session_obj.error_message,
-                )
-            else:
-                session_obj.status = "completed"
-                session_obj.result_image_url = outputs[0]
-                session_obj.credits_used = credits_used
-                session_obj.duration_ms = duration_ms
-                self._log_usage(
-                    session_obj,
-                    "try_on",
-                    "completed",
-                    session_obj.user_id,
-                    session_obj.session_token,
-                    product_id=session_obj.product_id,
-                    variant_id=session_obj.variant_id,
-                    colour_name=session_obj.colour_name,
-                    credits_used=credits_used,
-                    duration_ms=duration_ms,
-                )
-            self.db.commit()
-            self.db.refresh(session_obj)
-            return session_obj
-
-        # Failed / unknown error state
-        err_obj = data.get("error") or {}
-        if isinstance(err_obj, dict):
-            err_name = str(err_obj.get("name") or "GenerationFailed")
-            err_msg = str(err_obj.get("message") or "Virtual try-on could not process this photo.")
-        else:
-            err_name = "GenerationFailed"
-            err_msg = str(err_obj)
-
-        if err_name == "PoseError":
-            err_msg = (
-                "Could not detect clear body framing in the photo. "
-                "Please upload a well-lit front-facing photo showing your upper or full body naturally."
+        if fashn_state == "completed" and data.get("output"):
+            credits_hdr = resp.headers.get("x-fashn-credits-used")
+            credits_used = int(credits_hdr) if credits_hdr and credits_hdr.isdigit() else 1
+            session_obj.status = "completed"
+            session_obj.result_image_url = data["output"][0]
+            session_obj.credits_used = credits_used
+            session_obj.duration_ms = duration_ms
+            self._log_usage(
+                session_obj, "try_on", "completed", session_obj.user_id, session_obj.session_token,
+                product_id=session_obj.product_id, variant_id=session_obj.variant_id,
+                colour_name=session_obj.colour_name, credits_used=credits_used, duration_ms=duration_ms,
             )
-
-        session_obj.status = "failed"
-        session_obj.duration_ms = duration_ms
-        session_obj.error_code = err_name[:80]
-        session_obj.error_message = err_msg[:400]
-        self._log_usage(
-            session_obj,
-            "try_on",
-            "failed",
-            session_obj.user_id,
-            session_obj.session_token,
-            product_id=session_obj.product_id,
-            variant_id=session_obj.variant_id,
-            colour_name=session_obj.colour_name,
-            duration_ms=duration_ms,
-            error_code=err_name[:80],
-            non_sensitive_error=err_msg,
-        )
+        else:
+            err_obj = data.get("error") or {}
+            err_name = str(err_obj.get("name", "GenerationFailed")) if isinstance(err_obj, dict) else "GenerationFailed"
+            err_msg = str(err_obj.get("message", "Try-on failed.")) if isinstance(err_obj, dict) else str(err_obj)
+            session_obj.status = "failed"
+            session_obj.duration_ms = duration_ms
+            session_obj.error_code = err_name[:80]
+            session_obj.error_message = err_msg[:400]
+            self._log_usage(
+                session_obj, "try_on", "failed", session_obj.user_id, session_obj.session_token,
+                product_id=session_obj.product_id, variant_id=session_obj.variant_id,
+                colour_name=session_obj.colour_name, duration_ms=duration_ms,
+                error_code=err_name[:80], non_sensitive_error=err_msg,
+            )
         self.db.commit()
         self.db.refresh(session_obj)
         return session_obj
 
     def fetch_fashn_credits(self) -> Optional[Dict[str, Any]]:
-        if not self.api_key:
+        if self.provider != "fashn_api" or not self.api_key:
             return None
         try:
             with httpx.Client(timeout=8.0) as client:
