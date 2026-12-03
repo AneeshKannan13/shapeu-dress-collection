@@ -17,11 +17,24 @@ import {
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { QuickViewDrawer } from "@/components/QuickViewDrawer";
+import { VirtualFittingStudioModal } from "@/components/VirtualFittingStudioModal";
 
 export function SiteShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { lang, setLang, t, user, cart, wishlistIds, settings, announcements, flyEvent } = useStore();
+  const {
+    lang,
+    setLang,
+    t,
+    user,
+    cart,
+    wishlistIds,
+    settings,
+    announcements,
+    flyEvent,
+    tryOnTarget,
+    closeTryOnStudio,
+  } = useStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState("");
@@ -462,6 +475,15 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
 
       {/* Animation 2: Animated Quick-View Drawer */}
       <QuickViewDrawer />
+
+      {/* Global My Virtual Fitting Studio Modal */}
+      <VirtualFittingStudioModal
+        open={Boolean(tryOnTarget)}
+        onClose={closeTryOnStudio}
+        product={tryOnTarget?.product || null}
+        productSlug={tryOnTarget?.slug || null}
+        initialVariantId={tryOnTarget?.variantId || null}
+      />
 
       {/* Privacy-Conscious Analytics Consent Banner */}
       {consentChoice === null && (

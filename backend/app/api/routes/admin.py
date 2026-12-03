@@ -462,6 +462,10 @@ def _serialize_admin_product(p: Product) -> Dict[str, Any]:
         "sales_count": p.sales_count,
         "view_count": p.view_count,
         "is_demo_data": p.is_demo_data,
+        "virtual_tryon_enabled": bool(getattr(p, "virtual_tryon_enabled", True)),
+        "tryon_approved": bool(getattr(p, "tryon_approved", True)),
+        "fashn_category": getattr(p, "fashn_category", "auto"),
+        "garment_photo_type": getattr(p, "garment_photo_type", "auto"),
         "images": [
             {
                 "id": img.id,
@@ -489,6 +493,7 @@ def _serialize_admin_product(p: Product) -> Dict[str, Any]:
                 "available_stock": v.available_stock,
                 "low_stock_threshold": v.low_stock_threshold,
                 "is_available": v.is_available,
+                "garment_image_url": v.garment_image_url,
             }
             for v in (p.variants or [])
         ],

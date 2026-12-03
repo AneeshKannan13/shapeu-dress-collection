@@ -28,6 +28,20 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "return_policy": "Return and exchange eligibility terms are configurable in Admin Settings.",
     "privacy_policy": "Customer privacy terms, consent controls, and ephemeral selfie processing commitments are configurable in Admin Settings.",
     "terms_and_conditions": "Terms and conditions of sale are configurable in Admin Settings.",
+    # AI Fashion Studio (Virtual Try-On & Colour Intelligence) Global Controls
+    "ai_features_enabled": True,
+    "virtual_tryon_global_enabled": True,
+    "fashn_model_name": "tryon-v1.6",
+    "fashn_generation_mode": "balanced",  # performance | balanced | quality
+    "tryon_daily_limit_per_customer": 3,
+    "tryon_max_upload_mb": 10,
+    "tryon_daily_spend_limit_usd": 10.0,
+    "tryon_monthly_spend_limit_usd": 100.0,
+    "tryon_spend_alert_threshold_pct": 80,
+    "tryon_allow_save_look": True,
+    "tryon_retention_hours": 24,
+    "tryon_concurrency_per_user": 2,
+    "tryon_poll_interval_seconds": 2.0,
 }
 
 

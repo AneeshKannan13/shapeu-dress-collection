@@ -243,6 +243,10 @@ class Product(Base):
     is_featured = Column(Boolean, default=False, nullable=False)
     is_new_arrival = Column(Boolean, default=True, nullable=False)
     ai_recommendations_enabled = Column(Boolean, default=True, nullable=False)
+    virtual_tryon_enabled = Column(Boolean, default=True, nullable=False)
+    tryon_approved = Column(Boolean, default=True, nullable=False)
+    fashn_category = Column(String(32), default="auto", nullable=False)  # auto | tops | bottoms | one-pieces
+    garment_photo_type = Column(String(24), default="auto", nullable=False)  # auto | flat-lay | model
     status = Column(String(30), default="draft", nullable=False, index=True)
     supplier_name = Column(String(150), nullable=True)
     seo_title = Column(String(180), nullable=True)
@@ -287,6 +291,7 @@ class ProductVariant(Base):
     reserved_quantity = Column(Integer, default=0, nullable=False)
     low_stock_threshold = Column(Integer, default=5, nullable=False)
     is_available = Column(Boolean, default=True, nullable=False)
+    garment_image_url = Column(String(600), nullable=True)
     ai_colour_palette = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
@@ -604,6 +609,10 @@ class CustomerColourProfile(Base):
     favourite_colours = Column(JSON, default=list, nullable=False)
     preferred_styles = Column(JSON, default=list, nullable=False)
     source_method = Column(String(24), default="manual", nullable=False)
+    confidence_level = Column(String(32), default="medium", nullable=True)
+    customer_overridden = Column(Boolean, default=False, nullable=False)
+    consent_saved = Column(Boolean, default=True, nullable=False)
+    lighting_note = Column(Text, nullable=True)
     recommended_palette = Column(JSON, default=dict, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
@@ -708,3 +717,65 @@ class AdminAuditLog(Base):
     ip_address = Column(String(64), nullable=True)
     user_agent = Column(String(512), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+# 31. Virtual Try-On Sessions (Ephemeral & Consent-Gated)
+class VirtualTryOnSession(Base):
+    __tablename__ = "virtual_tryon_sessions"
+    __table_args__ = (
+        Index("idx_tryon_user_created", "user_id", "created_at"),
+        Index("idx_tryon_sess_created", "session_token", "created_at"),
+    )
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    session_token = Column(String(128), nullable=True, index=True)
+    ip_hash = Column(String(64), nullable=True, index=True)
+    product_id = Column(String(36), ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
+    variant_id = Column(String(36), ForeignKey("product_variants.id", ondelete="SET NULL"), nullable=True)
+    colour_name = Column(String(80), nullable=True)
+    fashn_prediction_id = Column(String(128), nullable=True, index=True)
+    status = Column(String(32), default="queued", nullable=False, index=True)
+    model_name = Column(String(40), default="tryon-v1.6", nullable=False)
+    generation_mode = Column(String(24), default="balanced", nullable=False)
+    garment_category = Column(String(32), default="auto", nullable=False)
+    garment_photo_type = Column(String(24), default="auto", nullable=False)
+    garment_image_url = Column(String(600), nullable=True)
+    input_hash = Column(String(64), nullable=True, index=True)
+    result_image_url = Column(Text, nullable=True)
+    result_saved_privately = Column(Boolean, default=False, nullable=False)
+    consent_confirmed = Column(Boolean, default=True, nullable=False)
+    credits_used = Column(Integer, default=0, nullable=False)
+    duration_ms = Column(Integer, nullable=True)
+    error_code = Column(String(80), nullable=True)
+    error_message = Column(Text, nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    product = relationship("Product")
+    variant = relationship("ProductVariant")
+
+
+# 32. AI Usage & Spending Logs (Never stores customer photographs or API keys)
+class AIUsageLog(Base):
+    __tablename__ = "ai_usage_logs"
+    __table_args__ = (Index("idx_ai_usage_action_created", "action_type", "created_at"),)
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    tryon_session_id = Column(String(36), ForeignKey("virtual_tryon_sessions.id", ondelete="SET NULL"), nullable=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    anon_session_token = Column(String(128), nullable=True)
+    action_type = Column(String(32), nullable=False)  # try_on | colour_analyse
+    product_id = Column(String(36), ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
+    variant_id = Column(String(36), ForeignKey("product_variants.id", ondelete="SET NULL"), nullable=True)
+    colour_name = Column(String(80), nullable=True)
+    model_name = Column(String(40), nullable=True)
+    status = Column(String(32), nullable=False)  # started | completed | failed | cancelled | blocked
+    duration_ms = Column(Integer, nullable=True)
+    credits_used = Column(Integer, default=0, nullable=False)
+    estimated_cost_usd = Column(Numeric(10, 4), default=Decimal("0.0000"), nullable=False)
+    error_code = Column(String(80), nullable=True)
+    non_sensitive_error = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)

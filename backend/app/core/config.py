@@ -58,6 +58,16 @@ class Settings(BaseSettings):
     AI_CONFIDENCE_REVIEW_THRESHOLD: float = 0.68
     AI_SELFIE_MAX_MB: int = 5
 
+    # FASHN Virtual Try-On API (Secret stays strictly server-side)
+    FASHN_API_KEY: str = ""
+    FASHN_API_BASE_URL: str = "https://api.fashn.ai/v1"
+    FASHN_MODEL_NAME: str = "tryon-v1.6"
+    TRYON_MAX_UPLOAD_MB: int = 10
+    TRYON_POLL_INTERVAL_SECONDS: float = 2.0
+    TRYON_REQUEST_TIMEOUT_SECONDS: float = 30.0
+    TRYON_DEFAULT_DAILY_LIMIT: int = 3
+    TRYON_ESTIMATED_COST_PER_CREDIT_USD: float = 0.075
+
     @property
     def cors_origins(self) -> List[str]:
         return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]

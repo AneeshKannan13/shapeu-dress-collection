@@ -15,7 +15,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
         if settings.APP_ENV == "production":
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
@@ -35,14 +35,16 @@ class InMemoryRateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         client_ip = request.client.host if request.client else "unknown"
+        is_auth = request.url.path.startswith("/api/v1/auth/")
+        bucket_key = f"{client_ip}:auth" if is_auth else client_ip
         now = time.time()
         window_start = now - 60.0
-        bucket = self.hits[client_ip]
+        bucket = self.hits[bucket_key]
         while bucket and bucket[0] < window_start:
             bucket.popleft()
 
-        # Stricter rate limit on auth login/reset endpoints
-        limit = 30 if request.url.path.startswith("/api/v1/auth/") else self.max_requests
+        # Stricter rate limit on auth login/reset endpoints (isolated per-IP auth bucket)
+        limit = 30 if is_auth else self.max_requests
         if len(bucket) >= limit:
             return JSONResponse(
                 status_code=429,

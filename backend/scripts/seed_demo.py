@@ -526,6 +526,16 @@ def seed_demo():
             if db.query(Product).filter(Product.slug == spec["slug"]).first():
                 continue
 
+            cat_slug = spec["category"]
+            fashn_cat = (
+                "one-pieces"
+                if cat_slug in ("maxi-dresses", "three-piece-sets", "festive-collections")
+                else "tops"
+                if cat_slug in ("kurtis", "tops", "casual-wear")
+                else "auto"
+            )
+            is_layered = cat_slug in ("three-piece-sets", "festive-collections")
+
             prod = Product(
                 id=_det_id("product", spec["sku"]),
                 name=spec["name"],
@@ -551,6 +561,10 @@ def seed_demo():
                 is_featured=True,
                 is_new_arrival=True,
                 ai_recommendations_enabled=True,
+                virtual_tryon_enabled=True,
+                tryon_approved=not is_layered,
+                fashn_category=fashn_cat,
+                garment_photo_type="flat-lay",
                 status="published",
                 is_demo_data=True,
                 seo_title=f"{spec['name']} | SHAPE U – Dress Collection",

@@ -8,10 +8,10 @@ from fastapi.staticfiles import StaticFiles
 import anyio
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.api.routes import admin, analytics, auth, cart_checkout, catalog, colour_studio
+from app.api.routes import admin, admin_ai, analytics, auth, cart_checkout, catalog, colour_module, colour_studio, tryon
 from app.core.blob_db_sync import is_blob_db_sync_enabled, pull_db_if_newer, push_db_snapshot
 from app.core.config import get_settings
-from app.core.database import Base, SessionLocal, engine
+from app.core.database import Base, SessionLocal, engine, ensure_schema_extensions
 from app.core.middleware import InMemoryRateLimitMiddleware, SecurityHeadersMiddleware
 from app.services.audit import ensure_default_roles
 
@@ -22,6 +22,7 @@ def _bootstrap_database():
     Path(settings.LOCAL_STORAGE_PATH).mkdir(parents=True, exist_ok=True)
     pulled_existing = pull_db_if_newer(force=True)
     Base.metadata.create_all(bind=engine)
+    ensure_schema_extensions()
     db = SessionLocal()
     seeded_fresh = False
     try:
@@ -105,7 +106,7 @@ class BlobDBSyncAndCacheMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
-        is_api = path.startswith("/api/v1/")
+        is_api = path.startswith("/api/")
         is_write = request.method in ("POST", "PATCH", "PUT", "DELETE")
 
         if is_api and is_blob_db_sync_enabled():
@@ -147,8 +148,16 @@ app.include_router(auth.router, prefix=API_PREFIX)
 app.include_router(catalog.router, prefix=API_PREFIX)
 app.include_router(cart_checkout.router, prefix=API_PREFIX)
 app.include_router(colour_studio.router, prefix=API_PREFIX)
+app.include_router(colour_module.router, prefix=API_PREFIX)
+app.include_router(tryon.router, prefix=API_PREFIX)
 app.include_router(analytics.router, prefix=API_PREFIX)
 app.include_router(admin.router, prefix=API_PREFIX)
+app.include_router(admin_ai.router, prefix=API_PREFIX)
+
+# Literal /api/* aliases so exact documented paths (/api/try-on/..., /api/colour/..., /api/admin/...) also resolve
+app.include_router(tryon.router, prefix="/api")
+app.include_router(colour_module.router, prefix="/api")
+app.include_router(admin_ai.router, prefix="/api")
 
 
 @app.get("/health")

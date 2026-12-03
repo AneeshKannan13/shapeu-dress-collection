@@ -24,6 +24,7 @@ from app.models.models import (
     User,
 )
 from app.services.ai_client import evaluate_product_for_customer
+from app.services.fashn_tryon import FashnTryOnService
 from app.services.settings_service import get_all_settings, get_setting
 
 router = APIRouter(tags=["Storefront & Catalogue"])
@@ -125,6 +126,13 @@ def serialize_product_summary(
         "sales_count": product.sales_count,
         "view_count": product.view_count,
         "is_demo_data": product.is_demo_data,
+        "virtual_tryon_enabled": bool(getattr(product, "virtual_tryon_enabled", True)),
+        "tryon_approved": bool(getattr(product, "tryon_approved", True)),
+        "virtual_tryon_eligible": bool(
+            getattr(product, "virtual_tryon_enabled", True) and getattr(product, "tryon_approved", True)
+        ),
+        "fashn_category": getattr(product, "fashn_category", "auto"),
+        "garment_photo_type": getattr(product, "garment_photo_type", "auto"),
         "ai_dominant_colour": (
             {"name": ai.dominant_colour_name, "hex": ai.dominant_hex, "temperature": ai.colour_temperature}
             if ai
@@ -588,6 +596,7 @@ def get_product_detail(
                 "discount_percentage": _compute_discount_pct(v.mrp_paise, v.selling_price_paise),
                 "available_stock": v.available_stock,
                 "is_available": v.is_available and v.available_stock > 0,
+                "garment_image_url": v.garment_image_url or FashnTryOnService.resolve_variant_garment_image(product, v)[0],
                 "ai_colour_palette": v.ai_colour_palette,
                 "whatsapp_order_url": _build_whatsapp_link(whatsapp_number, product, v, site_url),
             }

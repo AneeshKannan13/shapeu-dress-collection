@@ -10,7 +10,7 @@ import { ProductCard } from "@/components/ProductCard";
 function ShopCatalogueContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { colourProfile } = useStore();
+  const { colourProfile, openTryOnStudio } = useStore();
 
   const [products, setProducts] = useState<any[]>([]);
   const [facets, setFacets] = useState<any>({});
@@ -61,8 +61,8 @@ function ShopCatalogueContent() {
   };
 
   useEffect(() => {
-    apiFetch("/categories").then(setCategories).catch(() => {});
-    apiFetch("/collections").then(setCollections).catch(() => {});
+    apiFetch("/categories").then(setCategories).catch(() => { });
+    apiFetch("/collections").then(setCollections).catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -197,11 +197,10 @@ function ShopCatalogueContent() {
               key={sz}
               type="button"
               onClick={() => updateFilter("size", paramsObj.size === sz ? "" : sz)}
-              className={`px-3 py-1 text-xs font-ui border ${
-                paramsObj.size === sz
-                  ? "bg-obsidian text-ivory border-obsidian"
-                  : "bg-white text-ink border-beige hover:border-champagne"
-              }`}
+              className={`px-3 py-1 text-xs font-ui border ${paramsObj.size === sz
+                ? "bg-obsidian text-ivory border-obsidian"
+                : "bg-white text-ink border-beige hover:border-champagne"
+                }`}
             >
               {sz}
             </button>
@@ -317,8 +316,8 @@ function ShopCatalogueContent() {
             {paramsObj.colour
               ? `Shades of ${paramsObj.colour}`
               : paramsObj.new_arrivals === "true"
-              ? "New Arrivals"
-              : "Dress Collection"}
+                ? "New Arrivals"
+                : "Dress Collection"}
           </h1>
           <p className="text-xs text-muted mt-2 font-ui">
             Showing {products.length} of {total} curated piece{total === 1 ? "" : "s"}
@@ -414,16 +413,68 @@ function ShopCatalogueContent() {
                       key={pg}
                       type="button"
                       onClick={() => updateFilter("page", String(pg))}
-                      className={`w-10 h-10 font-ui text-xs border ${
-                        pg === paramsObj.page
-                          ? "bg-obsidian text-ivory border-obsidian"
-                          : "bg-white text-ink border-beige hover:border-champagne"
-                      }`}
+                      className={`w-10 h-10 font-ui text-xs border ${pg === paramsObj.page
+                        ? "bg-obsidian text-ivory border-obsidian"
+                        : "bg-white text-ink border-beige hover:border-champagne"
+                        }`}
                     >
                       {pg}
                     </button>
                   ))}
                 </div>
+              )}
+
+              {/* End of Dress Listing: Interactive Virtual Fitting Room Preview */}
+              {products.some((p) => p.virtual_tryon_eligible) && (
+                <section
+                  aria-label="Virtual Fitting Preview"
+                  className="mt-14 bg-obsidian text-ivory border border-champagne/50 p-6 sm:p-8 space-y-6"
+                >
+                  <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-champagne/25 pb-5">
+                    <div className="space-y-1.5">
+                      <p className="font-ui text-[10px] uppercase tracking-[0.24em] text-champagne flex items-center gap-2">
+                        <Sparkles className="w-3.5 h-3.5" /> My Virtual Fitting Studio
+                      </p>
+                      <h2 className="font-display text-3xl sm:text-4xl text-ivory">
+                        See How These Dresses Look When You Wear Them
+                      </h2>
+                      <p className="text-xs sm:text-sm text-beige/80 max-w-2xl">
+                        Select any eligible dress from this collection below to upload your photo and preview the outfit virtually with before-and-after comparison.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+                    {products
+                      .filter((p) => p.virtual_tryon_eligible)
+                      .slice(0, 4)
+                      .map((p) => (
+                        <div
+                          key={`tryon-end-${p.id}`}
+                          className="bg-[#1B1A18] border border-champagne/30 flex flex-col justify-between"
+                        >
+                          <div className="aspect-[3/4] overflow-hidden bg-ivory">
+                            <img
+                              src={p.primary_image || "/brand/shapeu-logo.webp"}
+                              alt={p.name}
+                              loading="lazy"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="p-3 space-y-2">
+                            <p className="font-display text-base text-ivory truncate">{p.name}</p>
+                            <button
+                              type="button"
+                              onClick={() => openTryOnStudio({ slug: p.slug })}
+                              className="w-full py-2 bg-champagne text-obsidian font-ui text-[10px] uppercase tracking-[0.16em] font-semibold hover:bg-ivory transition-colors inline-flex items-center justify-center gap-1.5"
+                            >
+                              <Sparkles className="w-3 h-3" /> Try It On Me
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </section>
               )}
             </>
           )}

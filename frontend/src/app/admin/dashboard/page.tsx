@@ -27,6 +27,7 @@ import {
 import { API_BASE, apiFetch, formatINR } from "@/lib/api";
 import { useStore } from "@/context/StoreContext";
 import { AdminProductEditorModal } from "@/components/AdminProductEditorModal";
+import { AdminFashionStudioTab } from "@/components/AdminFashionStudioTab";
 import { translateColourNameTa } from "@/lib/colourTamil";
 
 type AdminTab =
@@ -37,6 +38,7 @@ type AdminTab =
   | "catalog"
   | "overview"
   | "marketing"
+  | "fashion_studio"
   | "ai"
   | "settings"
   | "audit";
@@ -554,6 +556,7 @@ export default function AdminDashboardPage() {
     { id: "catalog", label: "Categories", icon: FolderTree },
     { id: "overview", label: "Analytics", icon: BarChart3 },
     { id: "marketing", label: "Marketing", icon: Megaphone },
+    { id: "fashion_studio", label: "AI Fashion Studio", icon: Sparkles },
     { id: "ai", label: "AI Colour", icon: Palette },
     { id: "settings", label: "Settings", icon: Settings },
     { id: "audit", label: "Audit Logs", icon: Shield },
@@ -1584,6 +1587,9 @@ export default function AdminDashboardPage() {
             </div>
           </div>
         )}
+
+        {/* 7B. AI FASHION STUDIO (Virtual Try-On + Configuration + Real Analytics) */}
+        {tab === "fashion_studio" && <AdminFashionStudioTab onNotify={notify} />}
 
         {/* 8. AI COLOUR MANAGEMENT */}
         {tab === "ai" && aiData && (

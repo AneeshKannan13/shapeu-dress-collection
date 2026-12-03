@@ -3,17 +3,18 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Heart, MessageCircle, Ruler, Share2, Star, ZoomIn, X } from "lucide-react";
+import { Heart, MessageCircle, Ruler, Share2, Sparkles, Star, ZoomIn, X } from "lucide-react";
 import { apiFetch, formatINR, trackAnalyticsEvent } from "@/lib/api";
 import { useStore } from "@/context/StoreContext";
 import { AIColourPanel } from "@/components/AIColourPanel";
+import { MyColourPalettePanel } from "@/components/MyColourPalettePanel";
 import { ProductCard } from "@/components/ProductCard";
 
 export default function ProductDetailPage() {
   const params = useParams();
   const router = useRouter();
   const slug = String(params?.slug || "");
-  const { lang, t, user, wishlistIds, toggleWishlist, refreshCart, triggerFlyToBag } = useStore();
+  const { lang, t, user, wishlistIds, toggleWishlist, refreshCart, triggerFlyToBag, openTryOnStudio } = useStore();
 
   const [product, setProduct] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
@@ -395,8 +396,33 @@ export default function ProductDetailPage() {
             </p>
           </div>
 
+          {/* Try It On Me — Virtual Fitting Studio Trigger (Positioned right below Colour & Size, above Add to Bag) */}
+          <div className="pt-1">
+            {product.virtual_tryon_eligible ? (
+              <button
+                type="button"
+                onClick={() =>
+                  openTryOnStudio({
+                    slug: product.slug,
+                    product,
+                    variantId: selectedVariant?.id || null,
+                  })
+                }
+                className="w-full py-3.5 px-6 border border-champagne bg-ivory hover:bg-obsidian hover:text-ivory text-obsidian font-ui text-xs uppercase tracking-[0.2em] inline-flex items-center justify-center gap-2.5 transition-colors"
+              >
+                <Sparkles className="w-4 h-4 text-champagne" /> Try It On Me · Virtual Fitting Studio
+              </button>
+            ) : (
+              <div className="bg-ivory/80 border border-beige px-4 py-2.5 text-[11px] text-muted">
+                {product.virtual_tryon_enabled && !product.tryon_approved
+                  ? "Virtual Try-On for layered ethnic silhouettes is awaiting boutique testing approval to ensure accurate drape previews."
+                  : "Virtual Try-On is currently disabled for this garment."}
+              </div>
+            )}
+          </div>
+
           {/* Quantity & Primary Buttons */}
-          <div className="space-y-3 pt-2">
+          <div className="space-y-3 pt-1">
             <div className="flex items-center gap-4">
               <div className="flex items-center border border-beige bg-white">
                 <button
@@ -526,6 +552,18 @@ export default function ProductDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* Independent AI Module: My Colour Palette — "Will this colour suit me?" */}
+      <MyColourPalettePanel
+        product={product}
+        onTryVariant={(vid) =>
+          openTryOnStudio({
+            slug: product.slug,
+            product,
+            variantId: vid || selectedVariant?.id || null,
+          })
+        }
+      />
 
       {/* SHAPE U Colour Intelligence Panel (Animation 3) */}
       {product.ai_colour_intelligence && (

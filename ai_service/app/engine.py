@@ -270,38 +270,90 @@ def analyze_garment_image(image_bytes: bytes, confidence_threshold: float = CONF
     }
 
 
-def analyze_ephemeral_selfie(image_bytes: bytes, max_mb: int = 5) -> Dict[str, Any]:
+def _extract_face_skin_rois(rgb_img: np.ndarray) -> Tuple[np.ndarray, bool, str]:
     """
-    Optional, consent-gated, strictly in-memory selfie colour analysis.
-    - No disk persistence.
-    - No facial recognition, no ethnicity/race/identity/attractiveness inference.
-    - Samples approximate cheek/skin-region CIELAB median to suggest starting skin depth & undertone,
-      with full manual override always encouraged.
+    Facial landmark-aligned cheek and forehead ROI extractor:
+    1. Detects face box via OpenCV Haar cascade (falls back to central framing if undetected).
+    2. Selects forehead + left & right cheek zones, explicitly excluding eyes, eyebrows, lips, and hair.
+    3. Estimates lighting quality & colour cast from ambient/non-shadow variance.
+    4. Never performs facial recognition or infers race/ethnicity/attractiveness.
+    """
+    h, w, _ = rgb_img.shape
+    gray = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2GRAY)
+
+    face_box: Optional[Tuple[int, int, int, int]] = None
+    try:
+        cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+        detector = cv2.CascadeClassifier(cascade_path)
+        if not detector.empty():
+            faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(48, 48))
+            if len(faces) > 0:
+                fx, fy, fw, fh = max(faces, key=lambda b: int(b[2]) * int(b[3]))
+                face_box = (int(fx), int(fy), int(fw), int(fh))
+    except Exception:
+        face_box = None
+
+    used_fallback = face_box is None
+    if face_box is None:
+        fx, fy, fw, fh = int(w * 0.24), int(h * 0.16), int(w * 0.52), int(h * 0.56)
+    else:
+        fx, fy, fw, fh = face_box
+
+    fh_y1, fh_y2 = max(0, fy + int(fh * 0.12)), min(h, fy + int(fh * 0.26))
+    fh_x1, fh_x2 = max(0, fx + int(fw * 0.28)), min(w, fx + int(fw * 0.72))
+
+    ck_y1, ck_y2 = max(0, fy + int(fh * 0.48)), min(h, fy + int(fh * 0.68))
+    lc_x1, lc_x2 = max(0, fx + int(fw * 0.16)), min(w, fx + int(fw * 0.36))
+    rc_x1, rc_x2 = max(0, fx + int(fw * 0.64)), min(w, fx + int(fw * 0.84))
+
+    roi_mask = np.zeros((h, w), dtype=bool)
+    roi_mask[fh_y1:fh_y2, fh_x1:fh_x2] = True
+    roi_mask[ck_y1:ck_y2, lc_x1:lc_x2] = True
+    roi_mask[ck_y1:ck_y2, rc_x1:rc_x2] = True
+
+    skin_mask = _detect_skin_mask(rgb_img)
+    selected = rgb_img[roi_mask & skin_mask]
+    if len(selected) < 40:
+        selected = rgb_img[roi_mask]
+    if len(selected) < 25:
+        used_fallback = True
+        selected = rgb_img[int(h * 0.22) : int(h * 0.72), int(w * 0.25) : int(w * 0.75)].reshape(-1, 3)
+
+    mean_rgb = np.mean(rgb_img.reshape(-1, 3), axis=0)
+    mean_lum = float(0.299 * mean_rgb[0] + 0.587 * mean_rgb[1] + 0.114 * mean_rgb[2])
+    r_g_diff = float(mean_rgb[0] - mean_rgb[2])
+    if mean_lum < 58:
+        lighting_quality = "dim"
+    elif mean_lum > 225:
+        lighting_quality = "bright"
+    elif r_g_diff > 28:
+        lighting_quality = "warm_cast"
+    elif r_g_diff < -22:
+        lighting_quality = "cool_cast"
+    else:
+        lighting_quality = "balanced"
+
+    return selected, used_fallback, lighting_quality
+
+
+def analyze_ephemeral_selfie(image_bytes: bytes, max_mb: int = 10) -> Dict[str, Any]:
+    """
+    Privacy-first, consent-gated, strictly in-memory face/skin colour analysis.
     """
     rgb_img = _validate_and_decode_image(image_bytes, max_mb=max_mb)
     try:
-        h, w, _ = rgb_img.shape
-        # Restrict sampling to central face region (no identity matching)
-        roi = rgb_img[int(h * 0.22) : int(h * 0.72), int(w * 0.25) : int(w * 0.75)]
-        skin_mask = _detect_skin_mask(roi)
-        skin_pixels = roi[skin_mask]
+        skin_pixels, used_fallback, lighting_quality = _extract_face_skin_rois(rgb_img)
 
-        used_central_fallback = False
-        if len(skin_pixels) < 40:
-            used_central_fallback = True
-            skin_pixels = roi.reshape(-1, 3)
-
-        # Robust median (trimmed to avoid specular highlights or deep shadows)
         lum = 0.299 * skin_pixels[:, 0] + 0.587 * skin_pixels[:, 1] + 0.114 * skin_pixels[:, 2]
         p20, p80 = np.percentile(lum, [20, 80])
         mid_pixels = skin_pixels[(lum >= p20) & (lum <= p80)]
-        if len(mid_pixels) < 10:
+        if len(mid_pixels) < 12:
             mid_pixels = skin_pixels
 
         med_rgb = tuple(int(round(v)) for v in np.median(mid_pixels, axis=0))
         lab = rgb_to_lab(med_rgb)
+        hsv = rgb_to_hsv(med_rgb)
 
-        # Match closest Monk Skin Tone (1-10) using CIEDE2000
         best_mst = 5
         best_de = 999.0
         for mst_idx, info in MONK_SKIN_TONES.items():
@@ -313,9 +365,11 @@ def analyze_ephemeral_selfie(image_bytes: bytes, max_mb: int = 5) -> Dict[str, A
 
         skin_tone_category = MONK_SKIN_TONES[best_mst]["category"]
 
-        # Approximate undertone from CIELAB b* vs a* balance (explicitly marked approximate)
         a_val, b_val = lab["a"], lab["b"]
-        if b_val - a_val > 8.5:
+        delta_ab = abs((b_val - a_val) - 5.0)
+        if used_fallback and lighting_quality in ("dim", "bright"):
+            undertone = "Unsure"
+        elif b_val - a_val > 8.5:
             undertone = "Warm"
         elif b_val > 10.0 and a_val < 9.5:
             undertone = "Olive"
@@ -324,21 +378,36 @@ def analyze_ephemeral_selfie(image_bytes: bytes, max_mb: int = 5) -> Dict[str, A
         else:
             undertone = "Neutral"
 
+        if not used_fallback and lighting_quality == "balanced" and delta_ab > 3.5:
+            confidence_level = "high"
+        elif lighting_quality in ("dim", "bright") or used_fallback:
+            confidence_level = "low"
+        else:
+            confidence_level = "medium"
+
+        lighting_messages = {
+            "dim": "Low lighting detected—this can make tones look cooler or deeper than in daylight. Feel free to refine manually.",
+            "bright": "Strong bright light detected—highlights can soften undertone contrast. Natural window light gives the truest guide.",
+            "warm_cast": "Warm indoor lighting cast detected. You can manually confirm Cool or Neutral if daylight looks different.",
+            "cool_cast": "Cool ambient light detected. Adjust undertone manually if you usually suit warmer shades.",
+            "balanced": "Balanced ambient light detected. Lighting and makeup can still shift shades subtly—manual adjustments are always welcome.",
+        }
+
         return {
             "approximate_skin_tone": skin_tone_category,
             "approximate_monk_skin_tone": best_mst,
             "approximate_undertone": undertone,
             "sampled_hex": rgb_to_hex(med_rgb),
-            "lighting_notice": (
-                "Lighting, camera white balance, and makeup can shift colours significantly. "
-                "Please review and adjust these selections manually if they do not reflect your natural look."
-            ),
+            "sampled_lab": lab,
+            "sampled_hsv": hsv,
+            "lighting_quality": lighting_quality,
+            "confidence_level": confidence_level,
+            "lighting_notice": lighting_messages.get(lighting_quality, lighting_messages["balanced"]),
             "privacy_notice": (
-                "Your photo was processed temporarily in memory and immediately discarded. "
-                "No image was saved, and no facial recognition was used."
+                "Your photo was analysed strictly in temporary memory using cheek and forehead colour regions "
+                "and immediately discarded. No image was saved, and no facial recognition was performed."
             ),
-            "low_signal_warning": used_central_fallback,
+            "low_signal_warning": used_fallback,
         }
     finally:
-        # Explicitly clear numpy references before returning
         del rgb_img

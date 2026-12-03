@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { Eye, Heart, RotateCw } from "lucide-react";
+import { Eye, Heart, RotateCw, Sparkles } from "lucide-react";
 import { formatINR } from "@/lib/api";
 import { useStore } from "@/context/StoreContext";
 
@@ -22,6 +22,7 @@ export interface ProductCardData {
   available_sizes?: string[];
   fabric?: string | null;
   is_demo_data?: boolean;
+  virtual_tryon_eligible?: boolean;
   ai_dominant_colour?: { name: string; hex: string; temperature: string } | null;
   personal_colour_match?: {
     badge: string;
@@ -37,7 +38,7 @@ export function ProductCard({
   product: ProductCardData;
   layout?: "grid" | "list";
 }) {
-  const { lang, t, wishlistIds, toggleWishlist, setQuickViewSlug } = useStore();
+  const { lang, t, wishlistIds, toggleWishlist, setQuickViewSlug, openTryOnStudio } = useStore();
   const [showBack, setShowBack] = useState(false);
   const isWishlisted = wishlistIds.includes(product.id);
   const hasBackImage = Boolean(
@@ -87,6 +88,11 @@ export function ProductCard({
           {product.personal_colour_match && (
             <span className="bg-obsidian/90 text-ivory text-[8px] sm:text-[10px] font-ui uppercase tracking-[0.1em] sm:tracking-[0.14em] px-1.5 sm:px-2.5 py-0.5 sm:py-1 border border-champagne/60 truncate max-w-full">
               {product.personal_colour_match.badge}
+            </span>
+          )}
+          {product.virtual_tryon_eligible && (
+            <span className="bg-ivory/95 text-obsidian text-[8px] sm:text-[9px] font-ui uppercase tracking-[0.1em] px-1.5 sm:px-2 py-0.5 border border-champagne/70 inline-flex items-center gap-1">
+              <Sparkles className="w-2.5 h-2.5 text-champagne" /> Virtual Try-On
             </span>
           )}
           {!product.in_stock && (
@@ -199,6 +205,16 @@ export function ProductCard({
               {product.in_stock ? t("in_stock") : t("out_of_stock")}
             </span>
           </div>
+
+          {product.virtual_tryon_eligible && (
+            <button
+              type="button"
+              onClick={() => openTryOnStudio({ slug: product.slug })}
+              className="w-full py-1.5 border border-champagne/60 bg-ivory/60 hover:bg-obsidian hover:text-ivory text-obsidian text-[10px] font-ui uppercase tracking-[0.14em] inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Sparkles className="w-3 h-3 text-champagne" /> Try It On Me
+            </button>
+          )}
         </div>
       </div>
     </article>

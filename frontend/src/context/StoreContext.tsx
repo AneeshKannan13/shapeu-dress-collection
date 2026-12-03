@@ -56,6 +56,9 @@ interface StoreContextValue {
   announcements: any[];
   quickViewSlug: string | null;
   setQuickViewSlug: (slug: string | null) => void;
+  tryOnTarget: { slug: string; product?: any; variantId?: string | null } | null;
+  openTryOnStudio: (target: { slug: string; product?: any; variantId?: string | null }) => void;
+  closeTryOnStudio: () => void;
   flyEvent: FlyToBagEvent | null;
   triggerFlyToBag: (imageUrl: string, rect?: DOMRect | null) => void;
 }
@@ -81,7 +84,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   });
   const [announcements, setAnnouncements] = useState<any[]>([]);
   const [quickViewSlug, setQuickViewSlug] = useState<string | null>(null);
+  const [tryOnTarget, setTryOnTarget] = useState<{ slug: string; product?: any; variantId?: string | null } | null>(null);
   const [flyEvent, setFlyEvent] = useState<FlyToBagEvent | null>(null);
+
+  const openTryOnStudio = useCallback(
+    (target: { slug: string; product?: any; variantId?: string | null }) => setTryOnTarget(target),
+    []
+  );
+  const closeTryOnStudio = useCallback(() => setTryOnTarget(null), []);
 
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
@@ -231,6 +241,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         announcements,
         quickViewSlug,
         setQuickViewSlug,
+        tryOnTarget,
+        openTryOnStudio,
+        closeTryOnStudio,
         flyEvent,
         triggerFlyToBag,
       }}
