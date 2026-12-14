@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 import anyio
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.api.routes import admin, admin_ai, analytics, auth, cart_checkout, catalog, colour_module, colour_studio, tryon
+from app.api.routes import admin, admin_ai, analytics, auth, cart_checkout, catalog, colour_module, colour_studio, tryon, vendor
 from app.core.blob_db_sync import is_blob_db_sync_enabled, pull_db_if_newer, push_db_snapshot
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine, ensure_schema_extensions
@@ -153,11 +153,13 @@ app.include_router(tryon.router, prefix=API_PREFIX)
 app.include_router(analytics.router, prefix=API_PREFIX)
 app.include_router(admin.router, prefix=API_PREFIX)
 app.include_router(admin_ai.router, prefix=API_PREFIX)
+app.include_router(vendor.router, prefix=API_PREFIX)
 
 # Literal /api/* aliases so exact documented paths (/api/try-on/..., /api/colour/..., /api/admin/...) also resolve
 app.include_router(tryon.router, prefix="/api")
 app.include_router(colour_module.router, prefix="/api")
 app.include_router(admin_ai.router, prefix="/api")
+app.include_router(vendor.router, prefix="/api")
 
 
 @app.get("/health")

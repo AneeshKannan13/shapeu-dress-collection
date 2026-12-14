@@ -4,8 +4,8 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session, joinedload
 from app.core.database import get_db
-from app.core.security import decode_access_token, has_permission, is_admin_roles
-from app.models.models import User, UserRole
+from app.core.security import decode_access_token, has_permission, is_admin_roles, is_vendor_roles
+from app.models.models import User, UserRole, VendorProfile
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -96,3 +96,18 @@ def require_roles(allowed_roles: List[str]) -> Callable:
         return user
 
     return _checker
+
+
+def require_vendor(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
+    if not is_vendor_roles(user.role_names):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Vendor partner access required.",
+        )
+    vp = db.query(VendorProfile).filter(VendorProfile.user_id == user.id).first()
+    if vp and vp.status == "suspended":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your vendor account is currently paused. Please contact SHAPE U support.",
+        )
+    return user

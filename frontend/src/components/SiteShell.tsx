@@ -46,7 +46,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  if (pathname?.startsWith("/admin")) {
+  if (pathname?.startsWith("/admin") || pathname?.startsWith("/vendor")) {
     return <>{children}</>;
   }
 
@@ -174,8 +174,20 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
                 )}
               </Link>
               <Link
-                href={user?.is_admin ? "/admin/dashboard" : "/account"}
-                aria-label={user?.is_admin ? "Admin Dashboard" : "Customer Account"}
+                href={
+                  user?.is_admin
+                    ? "/admin/dashboard"
+                    : user?.is_vendor
+                    ? "/vendor/dashboard"
+                    : "/account"
+                }
+                aria-label={
+                  user?.is_admin
+                    ? "Admin Dashboard"
+                    : user?.is_vendor
+                    ? "Vendor Portal"
+                    : "Customer Account"
+                }
                 className="hidden sm:inline-flex w-9 h-9 items-center justify-center text-obsidian hover:text-champagne transition-colors"
               >
                 <User className="w-[18px] h-[18px]" />
@@ -393,6 +405,11 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
                     Contact Atelier
                   </Link>
                 </li>
+                <li>
+                  <Link href="/account?portal=vendor" className="hover:text-champagne text-champagne">
+                    Vendor Partner Login
+                  </Link>
+                </li>
               </ul>
             </div>
           </div>
@@ -416,7 +433,15 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
           { href: "/shop", icon: Store, label: t("nav_shop") },
           { href: "/colour-studio", icon: Palette, label: "Colour" },
           { href: "/account?tab=wishlist", icon: Heart, label: t("nav_wishlist") },
-          { href: user?.is_admin ? "/admin/dashboard" : "/account", icon: User, label: user?.is_admin ? "Admin" : t("nav_account") },
+          {
+            href: user?.is_admin
+              ? "/admin/dashboard"
+              : user?.is_vendor
+              ? "/vendor/dashboard"
+              : "/account",
+            icon: User,
+            label: user?.is_admin ? "Admin" : user?.is_vendor ? "Vendor" : t("nav_account"),
+          },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive =

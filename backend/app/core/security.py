@@ -37,12 +37,21 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "products:read",
         "ai:read",
     ],
+    "Vendor": [
+        "vendor:self",
+        "products:read",
+        "products:write",
+        "inventory:read",
+        "inventory:write",
+        "media:write",
+    ],
     "Customer": [
         "customer:self",
     ],
 }
 
 ADMIN_ROLES = {"Super Admin", "Product Manager", "Order Manager", "Content Manager", "Analyst"}
+VENDOR_ROLES = {"Vendor"}
 
 
 def hash_password(password: str) -> str:
@@ -124,3 +133,7 @@ def has_permission(user_roles: List[str], required_permission: str) -> bool:
 
 def is_admin_roles(user_roles: List[str]) -> bool:
     return any(r in ADMIN_ROLES for r in user_roles)
+
+
+def is_vendor_roles(user_roles: List[str]) -> bool:
+    return any(r in VENDOR_ROLES for r in user_roles)

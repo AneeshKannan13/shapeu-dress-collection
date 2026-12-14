@@ -52,6 +52,7 @@ class User(Base):
 
     user_roles = relationship("UserRole", foreign_keys="UserRole.user_id", back_populates="user", cascade="all, delete-orphan")
     customer_profile = relationship("CustomerProfile", back_populates="user", uselist=False, cascade="all, delete-orphan")
+    vendor_profile = relationship("VendorProfile", back_populates="user", uselist=False, cascade="all, delete-orphan")
     addresses = relationship("Address", back_populates="user", cascade="all, delete-orphan")
     colour_profile = relationship("CustomerColourProfile", back_populates="user", uselist=False, cascade="all, delete-orphan")
 
@@ -249,6 +250,7 @@ class Product(Base):
     garment_photo_type = Column(String(24), default="auto", nullable=False)  # auto | flat-lay | model
     status = Column(String(30), default="draft", nullable=False, index=True)
     supplier_name = Column(String(150), nullable=True)
+    vendor_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     seo_title = Column(String(180), nullable=True)
     seo_description = Column(String(320), nullable=True)
     view_count = Column(Integer, default=0, nullable=False)
@@ -262,6 +264,7 @@ class Product(Base):
     category = relationship("Category")
     collection = relationship("Collection")
     size_chart = relationship("SizeChart")
+    vendor = relationship("User", foreign_keys=[vendor_id])
     variants = relationship("ProductVariant", back_populates="product", cascade="all, delete-orphan")
     images = relationship("ProductImage", back_populates="product", order_by="ProductImage.display_order", cascade="all, delete-orphan")
     videos = relationship("ProductVideo", back_populates="product", order_by="ProductVideo.display_order", cascade="all, delete-orphan")
@@ -779,3 +782,23 @@ class AIUsageLog(Base):
     error_code = Column(String(80), nullable=True)
     non_sensitive_error = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+# 33. Vendor Partner Profiles
+class VendorProfile(Base):
+    __tablename__ = "vendor_profiles"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
+    store_name = Column(String(180), nullable=False)
+    contact_phone = Column(String(20), nullable=True)
+    city = Column(String(100), nullable=True)
+    state = Column(String(100), nullable=True)
+    gst_number = Column(String(40), nullable=True)
+    status = Column(String(30), default="active", nullable=False, index=True)  # active | pending | suspended
+    is_verified = Column(Boolean, default=True, nullable=False)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    user = relationship("User", back_populates="vendor_profile")

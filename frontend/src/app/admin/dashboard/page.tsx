@@ -20,6 +20,7 @@ import {
   Shield,
   ShoppingCart,
   Sparkles,
+  Store,
   Trash2,
   Upload,
   X,
@@ -28,10 +29,12 @@ import { API_BASE, apiFetch, formatINR } from "@/lib/api";
 import { useStore } from "@/context/StoreContext";
 import { AdminProductEditorModal } from "@/components/AdminProductEditorModal";
 import { AdminFashionStudioTab } from "@/components/AdminFashionStudioTab";
+import { getProductStatusDisplay, PRODUCT_STATUS_OPTIONS } from "@/lib/productStatus";
 import { translateColourNameTa } from "@/lib/colourTamil";
 
 type AdminTab =
   | "products"
+  | "vendors"
   | "styles"
   | "inventory"
   | "orders"
@@ -62,8 +65,8 @@ interface DraftVariant {
   colour_hex: string;
   mrp_inr: string;
   selling_inr: string;
-  cost_inr: string;
   stock: string;
+  customPrice?: boolean;
 }
 
 export default function AdminDashboardPage() {
@@ -75,6 +78,9 @@ export default function AdminDashboardPage() {
   const [period, setPeriod] = useState("all");
   const [overview, setOverview] = useState<any | null>(null);
   const [products, setProducts] = useState<any[]>([]);
+  const [vendors, setVendors] = useState<any[]>([]);
+  const [expandedVendorId, setExpandedVendorId] = useState<string | null>(null);
+  const [selectedVendorFilter, setSelectedVendorFilter] = useState<string>("all");
   const [productSearch, setProductSearch] = useState("");
   const [editingProduct, setEditingProduct] = useState<any | null>(null);
   const [styleAvailability, setStyleAvailability] = useState<any[]>([]);
@@ -109,7 +115,7 @@ export default function AdminDashboardPage() {
   const [newProd, setNewProd] = useState({
     name: "",
     name_ta: "",
-    sku: "",
+    vendor_id: "",
     category_id: "",
     collection_id: "",
     short_description: "",
@@ -121,12 +127,11 @@ export default function AdminDashboardPage() {
     wash_care: "Gentle cold hand wash separately.",
     mrp_inr: "1499",
     selling_inr: "1099",
-    cost_inr: "620",
     status: "published",
   });
   const [draftVariants, setDraftVariants] = useState<DraftVariant[]>([
-    { size: "M", colour_name: "", colour_hex: "#B89B5E", mrp_inr: "1499", selling_inr: "1099", cost_inr: "620", stock: "10" },
-    { size: "L", colour_name: "", colour_hex: "#B89B5E", mrp_inr: "1499", selling_inr: "1099", cost_inr: "620", stock: "8" },
+    { size: "M", colour_name: "", colour_hex: "#B89B5E", mrp_inr: "1499", selling_inr: "1099", stock: "10", customPrice: false },
+    { size: "L", colour_name: "", colour_hex: "#B89B5E", mrp_inr: "1499", selling_inr: "1099", stock: "8", customPrice: false },
   ]);
 
   const [newCat, setNewCat] = useState({ name: "", name_ta: "", description: "", show_on_homepage: true });
@@ -165,17 +170,21 @@ export default function AdminDashboardPage() {
       if (tab === "overview") {
         setOverview(await apiFetch(`/admin/overview?period=${period}`));
       } else if (tab === "products" || tab === "catalog") {
-        const [prods, cats, cols] = await Promise.all([
+        const [prods, cats, cols, vlist] = await Promise.all([
           apiFetch("/admin/products"),
           apiFetch("/admin/categories"),
           apiFetch("/admin/collections"),
+          apiFetch("/admin/vendors").catch(() => []),
         ]);
         setProducts(prods);
         setCategories(cats);
         setCollections(cols);
+        setVendors(vlist || []);
         setEditingProduct((prev: any) =>
           prev ? prods.find((p: any) => p.id === prev.id) || null : null
         );
+      } else if (tab === "vendors") {
+        setVendors(await apiFetch("/admin/vendors"));
       } else if (tab === "styles") {
         setStyleAvailability(await apiFetch("/admin/availability-by-style"));
       } else if (tab === "inventory") {
@@ -299,33 +308,31 @@ export default function AdminDashboardPage() {
     setDraftVariants((prev) => prev.map((dv) => ({ ...dv, colour_name: colourName, colour_hex: colourHex })));
   };
 
+  const handleBasePricingChange = (field: "mrp_inr" | "selling_inr", value: string) => {
+    setNewProd((prev) => ({ ...prev, [field]: value }));
+    setDraftVariants((prev) =>
+      prev.map((dv) => (dv.customPrice ? dv : { ...dv, [field]: value }))
+    );
+  };
+
   // Handlers
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreatingProduct(true);
     setCreateFormMsg(null);
     try {
-      const cleanSku =
-        newProd.sku.trim() ||
-        `SHU-${(newProd.name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 5) || "DRESS").toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`;
-
       const fallbackColourName = detectedColour?.dominant_colour_name || "Standard";
       const fallbackColourHex = detectedColour?.dominant_hex || "#B89B5E";
 
-      const variantsPayload = draftVariants.map((dv, idx) => {
+      const variantsPayload = draftVariants.map((dv) => {
         const colName = dv.colour_name.trim() || fallbackColourName;
         const colHex = dv.colour_hex || fallbackColourHex;
         return {
-          sku: `${cleanSku}-${(colName.replace(/[^a-zA-Z0-9]/g, "").slice(0, 3) || "STD").toUpperCase()}-${(dv.size.trim() || "M").toUpperCase()}-${idx + 1}`,
           size: dv.size.trim() || "M",
           colour_name: colName,
           colour_hex: colHex,
           mrp_paise: Math.max(0, Math.round(Number(dv.mrp_inr || newProd.mrp_inr || 0) * 100)),
           selling_price_paise: Math.max(0, Math.round(Number(dv.selling_inr || newProd.selling_inr || 0) * 100)),
-          cost_price_paise:
-            (dv.cost_inr || newProd.cost_inr) !== ""
-              ? Math.max(0, Math.round(Number(dv.cost_inr || newProd.cost_inr) * 100))
-              : null,
           stock_quantity: Math.max(0, Math.round(Number(dv.stock || 0))),
           is_available: true,
         };
@@ -336,7 +343,7 @@ export default function AdminDashboardPage() {
         body: JSON.stringify({
           name: newProd.name.trim(),
           name_ta: newProd.name_ta.trim() || null,
-          sku: cleanSku,
+          vendor_id: newProd.vendor_id || null,
           category_id: newProd.category_id || null,
           collection_id: newProd.collection_id || null,
           short_description: newProd.short_description.trim() || null,
@@ -349,8 +356,6 @@ export default function AdminDashboardPage() {
           wash_care: newProd.wash_care || null,
           mrp_paise: Math.max(0, Math.round(Number(newProd.mrp_inr || 0) * 100)),
           selling_price_paise: Math.max(0, Math.round(Number(newProd.selling_inr || 0) * 100)),
-          cost_price_paise:
-            newProd.cost_inr !== "" ? Math.max(0, Math.round(Number(newProd.cost_inr) * 100)) : null,
           status: newProd.status,
           variants: variantsPayload,
         }),
@@ -383,7 +388,7 @@ export default function AdminDashboardPage() {
       setCreateFormMsg({ type: "ok", text: msg });
       notify(msg);
       newProdFiles.forEach((f) => URL.revokeObjectURL(f.previewUrl));
-      setNewProd({ ...newProd, name: "", name_ta: "", sku: "", short_description: "" });
+      setNewProd({ ...newProd, name: "", name_ta: "", short_description: "" });
       setNewProdFiles([]);
       setDetectedColour(null);
       await loadTabData();
@@ -432,8 +437,21 @@ export default function AdminDashboardPage() {
       method: "PATCH",
       body: JSON.stringify({ status: nextStatus }),
     });
-    notify(`Product ${nextStatus}.`);
+    notify(nextStatus === "published" ? `"${p.name}" is now Live on Store.` : `"${p.name}" moved to Hidden Draft.`);
     loadTabData();
+  };
+
+  const handleUpdateVendor = async (vendorUserId: string, patch: any, label: string) => {
+    try {
+      await apiFetch(`/admin/vendors/${vendorUserId}`, {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      notify(label);
+      loadTabData();
+    } catch (err: any) {
+      notify(err.message || "Could not update vendor status.", "err");
+    }
   };
 
   const handleDeleteProduct = async (p: any) => {
@@ -538,9 +556,16 @@ export default function AdminDashboardPage() {
   };
 
   const filteredProducts = products.filter((p) => {
+    if (selectedVendorFilter !== "all") {
+      if (selectedVendorFilter === "house" && p.vendor_id) return false;
+      if (selectedVendorFilter !== "house" && p.vendor_id !== selectedVendorFilter) return false;
+    }
     if (!productSearch.trim()) return true;
     const q = productSearch.toLowerCase();
-    return p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q);
+    return (
+      p.name.toLowerCase().includes(q) ||
+      (p.vendor_name || "").toLowerCase().includes(q)
+    );
   });
 
   const visibleStyles =
@@ -550,6 +575,7 @@ export default function AdminDashboardPage() {
 
   const navItems: { id: AdminTab; label: string; icon: any }[] = [
     { id: "products", label: "Add / Edit Products", icon: Package },
+    { id: "vendors", label: "Vendors & Products", icon: Store },
     { id: "styles", label: "Cloth Style Availability", icon: Layers },
     { id: "inventory", label: "Check Quantity", icon: Boxes },
     { id: "orders", label: "Orders & Status", icon: ShoppingCart },
@@ -779,7 +805,7 @@ export default function AdminDashboardPage() {
                 )}
               </div>
 
-              {/* Step 2: Core Product Details (Occasion removed) */}
+              {/* Step 2: Core Product Details (No SKU, No Purchase Cost, Base MRP/Selling Auto-Fill Variants) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                 <div>
                   <label className="block font-ui uppercase text-muted mb-1">Product Name *</label>
@@ -790,34 +816,52 @@ export default function AdminDashboardPage() {
                   <input placeholder="தமிழ் பெயர்" value={newProd.name_ta} onChange={(e) => setNewProd({ ...newProd, name_ta: e.target.value })} className="input-editorial" />
                 </div>
                 <div>
-                  <label className="block font-ui uppercase text-muted mb-1">SKU</label>
-                  <input placeholder="Auto-generated if blank" value={newProd.sku} onChange={(e) => setNewProd({ ...newProd, sku: e.target.value })} className="input-editorial" />
-                </div>
-                <div>
                   <label className="block font-ui uppercase text-muted mb-1">Cloth Style / Category</label>
                   <select value={newProd.category_id} onChange={(e) => setNewProd({ ...newProd, category_id: e.target.value })} className="input-editorial">
                     <option value="">Select Cloth Style</option>
                     {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
+                <div>
+                  <label className="block font-ui uppercase text-muted mb-1">Seller / Vendor Account</label>
+                  <select value={newProd.vendor_id} onChange={(e) => setNewProd({ ...newProd, vendor_id: e.target.value })} className="input-editorial">
+                    <option value="">SHAPE U House Collection</option>
+                    {vendors.map((v) => (
+                      <option key={v.user_id} value={v.user_id}>
+                        {v.store_name} ({v.full_name})
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
                 <div>
                   <label className="block font-ui uppercase text-muted mb-1">Base MRP (₹) *</label>
-                  <input required type="number" step="0.01" min="0" value={newProd.mrp_inr} onChange={(e) => setNewProd({ ...newProd, mrp_inr: e.target.value })} className="input-editorial" />
+                  <input
+                    required
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={newProd.mrp_inr}
+                    onChange={(e) => handleBasePricingChange("mrp_inr", e.target.value)}
+                    className="input-editorial"
+                  />
                 </div>
                 <div>
-                  <label className="block font-ui uppercase text-muted mb-1">Selling Price (₹) *</label>
-                  <input required type="number" step="0.01" min="0" value={newProd.selling_inr} onChange={(e) => setNewProd({ ...newProd, selling_inr: e.target.value })} className="input-editorial font-semibold" />
-                </div>
-                <div>
-                  <label className="block font-ui uppercase text-muted mb-1">Purchase Cost (₹)</label>
-                  <input type="number" step="0.01" min="0" value={newProd.cost_inr} onChange={(e) => setNewProd({ ...newProd, cost_inr: e.target.value })} className="input-editorial" />
+                  <label className="block font-ui uppercase text-muted mb-1">Base Selling Price (₹) *</label>
+                  <input
+                    required
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={newProd.selling_inr}
+                    onChange={(e) => handleBasePricingChange("selling_inr", e.target.value)}
+                    className="input-editorial font-semibold"
+                  />
                 </div>
                 <div>
                   <label className="block font-ui uppercase text-muted mb-1">Fabric</label>
                   <input value={newProd.fabric} onChange={(e) => setNewProd({ ...newProd, fabric: e.target.value })} className="input-editorial" />
                 </div>
-
                 <div>
                   <label className="block font-ui uppercase text-muted mb-1">Collection</label>
                   <select value={newProd.collection_id} onChange={(e) => setNewProd({ ...newProd, collection_id: e.target.value })} className="input-editorial">
@@ -825,16 +869,17 @@ export default function AdminDashboardPage() {
                     {collections.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
-                <div>
-                  <label className="block font-ui uppercase text-muted mb-1">Status</label>
+                <div className="sm:col-span-2">
+                  <label className="block font-ui uppercase text-muted mb-1">Listing Status (Visibility)</label>
                   <select value={newProd.status} onChange={(e) => setNewProd({ ...newProd, status: e.target.value })} className="input-editorial">
-                    <option value="published">Published (Live)</option>
-                    <option value="draft">Draft</option>
+                    {PRODUCT_STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
                   </select>
                 </div>
               </div>
 
-              {/* Step 3: Size, MRP, Selling Price & Quantity (Colour auto-fetched from image) */}
+              {/* Step 3: Size, MRP, Selling Price & Quantity (Auto-filled from Base Pricing & Photo Colour) */}
               <div className="border-t border-beige pt-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -842,7 +887,7 @@ export default function AdminDashboardPage() {
                       2. Fill Size, MRP, Selling Price &amp; Quantity
                     </p>
                     <p className="text-[11px] text-muted">
-                      Colour is automatically fetched when you upload a photo above (you can also adjust if needed).
+                      Colour auto-fills from the uploaded photo, and Base MRP / Selling Price above automatically fill every size row.
                     </p>
                   </div>
                   <button
@@ -856,8 +901,8 @@ export default function AdminDashboardPage() {
                           colour_hex: detectedColour?.dominant_hex || draftVariants[0]?.colour_hex || "#B89B5E",
                           mrp_inr: newProd.mrp_inr,
                           selling_inr: newProd.selling_inr,
-                          cost_inr: newProd.cost_inr,
                           stock: "10",
+                          customPrice: false,
                         },
                       ])
                     }
@@ -887,11 +932,11 @@ export default function AdminDashboardPage() {
                       </div>
                       <div>
                         <label className="block text-[10px] uppercase text-muted mb-0.5">MRP (₹) *</label>
-                        <input required type="number" step="0.01" value={dv.mrp_inr} onChange={(e) => { const n = [...draftVariants]; n[idx] = { ...dv, mrp_inr: e.target.value }; setDraftVariants(n); }} className="input-editorial py-1.5" />
+                        <input required type="number" step="0.01" value={dv.mrp_inr} onChange={(e) => { const n = [...draftVariants]; n[idx] = { ...dv, mrp_inr: e.target.value, customPrice: true }; setDraftVariants(n); }} className="input-editorial py-1.5" />
                       </div>
                       <div>
                         <label className="block text-[10px] uppercase text-muted mb-0.5">Selling (₹) *</label>
-                        <input required type="number" step="0.01" value={dv.selling_inr} onChange={(e) => { const n = [...draftVariants]; n[idx] = { ...dv, selling_inr: e.target.value }; setDraftVariants(n); }} className="input-editorial py-1.5 font-semibold" />
+                        <input required type="number" step="0.01" value={dv.selling_inr} onChange={(e) => { const n = [...draftVariants]; n[idx] = { ...dv, selling_inr: e.target.value, customPrice: true }; setDraftVariants(n); }} className="input-editorial py-1.5 font-semibold" />
                       </div>
                       <div>
                         <label className="block text-[10px] uppercase text-muted mb-0.5">Quantity *</label>
@@ -928,30 +973,47 @@ export default function AdminDashboardPage() {
                 <h2 className="font-display text-2xl text-obsidian">
                   All Products ({filteredProducts.length})
                 </h2>
-                <input
-                  type="search"
-                  placeholder="Search by product name or SKU..."
-                  value={productSearch}
-                  onChange={(e) => setProductSearch(e.target.value)}
-                  className="input-editorial w-full sm:w-72 text-xs"
-                />
+                <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+                  <select
+                    value={selectedVendorFilter}
+                    onChange={(e) => setSelectedVendorFilter(e.target.value)}
+                    className="input-editorial w-full sm:w-52 text-xs"
+                  >
+                    <option value="all">All Sellers &amp; Vendors</option>
+                    <option value="house">SHAPE U House Collection</option>
+                    {vendors.map((v) => (
+                      <option key={v.user_id} value={v.user_id}>
+                        Vendor: {v.store_name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="search"
+                    placeholder="Search by dress or vendor name..."
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    className="input-editorial w-full sm:w-64 text-xs"
+                  />
+                </div>
               </div>
 
               <div className="bg-white border border-beige overflow-x-auto">
-                <table className="w-full text-xs text-left min-w-[740px]">
+                <table className="w-full text-xs text-left min-w-[780px]">
                   <thead className="bg-ivory border-b border-champagne/30 font-ui uppercase text-muted">
                     <tr>
                       <th className="p-3">Product</th>
+                      <th className="p-3">Vendor / Seller</th>
                       <th className="p-3">Cloth Style</th>
                       <th className="p-3">Selling / MRP</th>
                       <th className="p-3">Total Qty</th>
-                      <th className="p-3">Status</th>
+                      <th className="p-3">Visibility Status</th>
                       <th className="p-3">Manage</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredProducts.map((p) => {
                       const totalQty = (p.variants || []).reduce((acc: number, v: any) => acc + (v.available_stock || 0), 0);
+                      const stInfo = getProductStatusDisplay(p.status);
                       return (
                         <tr key={p.id} className="border-b border-beige/60 hover:bg-ivory/40">
                           <td className="p-3">
@@ -963,9 +1025,15 @@ export default function AdminDashboardPage() {
                               />
                               <div>
                                 <p className="font-medium text-obsidian">{p.name}</p>
-                                <p className="text-[10px] font-ui text-muted">{p.sku}</p>
+                                <p className="text-[10px] text-muted">{p.fabric || "Boutique Fabric"}</p>
                               </div>
                             </div>
+                          </td>
+                          <td className="p-3">
+                            <span className="font-medium text-obsidian">{p.vendor_name || "SHAPE U House Collection"}</span>
+                            {p.vendor_email && (
+                              <p className="text-[10px] text-muted">{p.vendor_email}</p>
+                            )}
                           </td>
                           <td className="p-3">{p.category_name || "—"}</td>
                           <td className="p-3 font-ui">
@@ -973,7 +1041,12 @@ export default function AdminDashboardPage() {
                             <span className="text-muted"> / {formatINR(p.mrp_paise)}</span>
                           </td>
                           <td className="p-3 font-ui font-semibold">{totalQty} units ({p.variants?.length || 0} variants)</td>
-                          <td className="p-3 uppercase font-ui">{p.status}</td>
+                          <td className="p-3">
+                            <span className={`inline-block px-2 py-0.5 text-[10px] font-ui uppercase border ${stInfo.badgeClass}`}>
+                              {stInfo.badge}
+                            </span>
+                            <p className="text-[10px] text-muted mt-0.5">{stInfo.description}</p>
+                          </td>
                           <td className="p-3">
                             <div className="flex flex-wrap items-center gap-2">
                               <button
@@ -984,7 +1057,7 @@ export default function AdminDashboardPage() {
                                 <Edit3 className="w-3 h-3" /> Edit / Prices
                               </button>
                               <button type="button" onClick={() => handleToggleProductStatus(p)} className="underline">
-                                {p.status === "published" ? "Unpublish" : "Publish"}
+                                {p.status === "published" ? "Hide from Store" : "Make Live"}
                               </button>
                               <label className="inline-flex items-center gap-1 underline cursor-pointer text-champagne">
                                 <Upload className="w-3 h-3" /> Photos
@@ -1011,6 +1084,158 @@ export default function AdminDashboardPage() {
                 </table>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* 1B. VENDORS DIRECTORY & VENDOR PRODUCT DETAILS */}
+        {tab === "vendors" && (
+          <div className="space-y-6">
+            <div className="border-b border-champagne/30 pb-4">
+              <p className="font-ui text-[10px] uppercase tracking-[0.22em] text-champagne">
+                Multi-Vendor Partner Network
+              </p>
+              <h1 className="font-display text-3xl sm:text-4xl text-obsidian">
+                All Vendors &amp; Vendor Product Details ({vendors.length})
+              </h1>
+            </div>
+
+            {/* Summary KPIs */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {[
+                ["Registered Vendors", vendors.length],
+                ["Active Boutiques", vendors.filter((v) => v.status === "active").length],
+                ["Vendor Products", vendors.reduce((s, v) => s + (v.product_count || 0), 0)],
+                ["Vendor Stock Units", vendors.reduce((s, v) => s + (v.total_available_units || 0), 0)],
+              ].map(([lbl, val]) => (
+                <div key={String(lbl)} className="bg-white border border-beige p-4">
+                  <p className="font-ui text-[10px] uppercase tracking-[0.16em] text-muted">{lbl}</p>
+                  <p className="font-display text-3xl text-obsidian mt-1">{val}</p>
+                </div>
+              ))}
+            </div>
+
+            {vendors.length === 0 ? (
+              <div className="bg-white border border-beige p-8 text-center text-sm text-muted">
+                No vendor partners have registered yet. Sellers can sign up via Vendor Login at{" "}
+                <span className="text-obsidian font-medium">/account?portal=vendor</span>.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {vendors.map((v) => {
+                  const isOpen = expandedVendorId === v.user_id;
+                  return (
+                    <div key={v.user_id} className="bg-white border border-beige">
+                      <div className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="font-display text-2xl text-obsidian">{v.store_name}</h2>
+                            <span
+                              className={`px-2 py-0.5 text-[10px] font-ui uppercase border ${
+                                v.status === "active"
+                                  ? "bg-ivory border-champagne text-obsidian font-semibold"
+                                  : "bg-dustyrose/25 border-dustyrose text-obsidian"
+                              }`}
+                            >
+                              {v.status === "active" ? "Active Partner" : v.status === "suspended" ? "Paused" : "Pending"}
+                            </span>
+                            {v.is_verified && (
+                              <span className="px-2 py-0.5 text-[10px] font-ui uppercase bg-obsidian text-ivory">
+                                Verified
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted">
+                            Owner: <strong className="text-ink">{v.full_name}</strong> · {v.email}
+                            {v.phone ? ` · ${v.phone}` : ""}
+                            {v.city || v.state ? ` · ${[v.city, v.state].filter(Boolean).join(", ")}` : ""}
+                            {v.gst_number ? ` · GST: ${v.gst_number}` : ""}
+                          </p>
+                          <p className="text-xs font-ui text-obsidian pt-0.5">
+                            {v.product_count} Dresses ({v.live_product_count} Live) · {v.total_available_units} Total Available Pieces
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedVendorId(isOpen ? null : v.user_id)}
+                            className="btn-primary py-2 px-3.5 text-[10px]"
+                          >
+                            {isOpen ? "Hide Products" : `View Products (${v.product_count})`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateVendor(
+                                v.user_id,
+                                { status: v.status === "active" ? "suspended" : "active" },
+                                v.status === "active" ? `Paused vendor ${v.store_name}.` : `Activated vendor ${v.store_name}.`
+                              )
+                            }
+                            className="btn-outline py-2 px-3 text-[10px]"
+                          >
+                            {v.status === "active" ? "Pause Vendor" : "Activate Vendor"}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isOpen && (
+                        <div className="border-t border-champagne/30 bg-ivory/40 p-4 space-y-3">
+                          {(v.products || []).length === 0 ? (
+                            <p className="text-xs text-muted">This vendor has not listed any products yet.</p>
+                          ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                              {(v.products || []).map((vp: any) => {
+                                const vpStatus = getProductStatusDisplay(vp.status);
+                                const vpQty = (vp.variants || []).reduce((a: number, x: any) => a + (x.available_stock || 0), 0);
+                                return (
+                                  <div key={vp.id} className="bg-white border border-beige p-3 flex gap-3 items-start text-xs">
+                                    <img
+                                      src={vp.images?.[0]?.url || "/brand/shapeu-logo.webp"}
+                                      alt={vp.name}
+                                      className="w-14 h-18 object-cover border border-beige shrink-0"
+                                    />
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                      <div className="flex items-start justify-between gap-2">
+                                        <p className="font-semibold text-obsidian truncate">{vp.name}</p>
+                                        <span className={`px-1.5 py-0.5 text-[9px] font-ui uppercase border shrink-0 ${vpStatus.badgeClass}`}>
+                                          {vpStatus.badge}
+                                        </span>
+                                      </div>
+                                      <p className="text-muted">
+                                        {vp.category_name || "Uncategorized"} · {vp.fabric || "—"}
+                                      </p>
+                                      <p className="font-ui text-obsidian">
+                                        Selling <strong>{formatINR(vp.selling_price_paise)}</strong> / MRP {formatINR(vp.mrp_paise)} ·{" "}
+                                        <strong>{vpQty} pcs</strong>
+                                      </p>
+                                      <div className="flex flex-wrap gap-1 pt-1">
+                                        {(vp.variants || []).map((vr: any) => (
+                                          <span key={vr.id} className="px-1.5 py-0.5 bg-ivory border border-beige text-[10px]">
+                                            {vr.colour_name}/{vr.size}: {vr.available_stock}
+                                          </span>
+                                        ))}
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingProduct(vp)}
+                                        className="text-champagne underline font-ui text-[10px] uppercase pt-1"
+                                      >
+                                        Edit Dress Details
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -1163,7 +1388,7 @@ export default function AdminDashboardPage() {
                 <thead className="bg-ivory border-b border-champagne/30 font-ui uppercase text-muted">
                   <tr>
                     <th className="p-3">Product</th>
-                    <th className="p-3">SKU</th>
+                    <th className="p-3">Vendor / Seller</th>
                     <th className="p-3">Colour / Size</th>
                     <th className="p-3">On Hand</th>
                     <th className="p-3">Reserved</th>
@@ -1175,7 +1400,7 @@ export default function AdminDashboardPage() {
                   {inventory.map((v) => (
                     <tr key={v.variant_id} className="border-b border-beige/60">
                       <td className="p-3 font-medium">{v.product_name}</td>
-                      <td className="p-3 font-ui">{v.sku}</td>
+                      <td className="p-3 text-muted">{v.vendor_name || "SHAPE U House Collection"}</td>
                       <td className="p-3">{v.colour_name} / {v.size}</td>
                       <td className="p-3 font-ui">{v.stock_quantity}</td>
                       <td className="p-3 font-ui">{v.reserved_quantity}</td>

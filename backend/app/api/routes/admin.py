@@ -37,14 +37,23 @@ from app.models.models import (
     SizeChart,
     User,
     UserRole,
+    VendorProfile,
 )
 from app.services.ai_client import (
     process_product_image_ai,
     rebuild_recommendation_from_override,
-    run_garment_analysis_bytes,
 )
 from app.services.audit import ensure_default_roles, record_audit_log
 from app.services.inventory import adjust_variant_stock, restore_stock_on_cancellation
+from app.services.product_ops import (
+    analyze_preview_photo_bytes,
+    attach_product_image_with_ai,
+    create_managed_product,
+    generate_unique_variant_sku,
+    reload_managed_product,
+    resolve_valid_fk,
+    serialize_managed_product,
+)
 from app.services.settings_service import get_all_settings, upsert_settings
 
 router = APIRouter(prefix="/admin", tags=["Administrator Portal"])
@@ -351,7 +360,7 @@ def admin_delete_collection(
 # Products & Variants Management
 # ---------------------------------------------------------------------------
 class VariantIn(BaseModel):
-    sku: str = Field(min_length=2, max_length=100)
+    sku: Optional[str] = Field(default=None, max_length=100)
     size: str = Field(min_length=1, max_length=30)
     colour_name: str = Field(min_length=2, max_length=80)
     colour_hex: Optional[str] = None
@@ -367,8 +376,9 @@ class ProductCreateIn(BaseModel):
     name: str = Field(min_length=2, max_length=200)
     name_ta: Optional[str] = None
     slug: Optional[str] = None
-    sku: str = Field(min_length=2, max_length=80)
+    sku: Optional[str] = Field(default=None, max_length=80)
     brand: str = "SHAPE U"
+    vendor_id: Optional[str] = None
     category_id: Optional[str] = None
     collection_id: Optional[str] = None
     size_chart_id: Optional[str] = None
@@ -429,91 +439,31 @@ class ProductUpdateIn(BaseModel):
 
 
 def _serialize_admin_product(p: Product) -> Dict[str, Any]:
-    return {
-        "id": p.id,
-        "name": p.name,
-        "name_ta": p.name_ta,
-        "slug": p.slug,
-        "sku": p.sku,
-        "brand": p.brand,
-        "category_id": p.category_id,
-        "category_name": p.category.name if p.category else None,
-        "collection_id": p.collection_id,
-        "short_description": p.short_description,
-        "detailed_description": p.detailed_description,
-        "fabric": p.fabric,
-        "pattern": p.pattern,
-        "fit": p.fit,
-        "sleeve_type": p.sleeve_type,
-        "neck_type": p.neck_type,
-        "occasion": p.occasion,
-        "wash_care": p.wash_care,
-        "mrp_paise": p.mrp_paise,
-        "selling_price_paise": p.selling_price_paise,
-        "cost_price_paise": p.cost_price_paise,
-        "tax_rate_bps": p.tax_rate_bps,
-        "is_featured": p.is_featured,
-        "is_new_arrival": p.is_new_arrival,
-        "ai_recommendations_enabled": p.ai_recommendations_enabled,
-        "status": p.status,
-        "supplier_name": p.supplier_name,
-        "seo_title": p.seo_title,
-        "seo_description": p.seo_description,
-        "sales_count": p.sales_count,
-        "view_count": p.view_count,
-        "is_demo_data": p.is_demo_data,
-        "virtual_tryon_enabled": bool(getattr(p, "virtual_tryon_enabled", True)),
-        "tryon_approved": bool(getattr(p, "tryon_approved", True)),
-        "fashn_category": getattr(p, "fashn_category", "auto"),
-        "garment_photo_type": getattr(p, "garment_photo_type", "auto"),
-        "images": [
-            {
-                "id": img.id,
-                "url": img.url,
-                "alt_text": img.alt_text,
-                "view_type": img.view_type,
-                "colour_name": img.colour_name,
-                "display_order": img.display_order,
-                "is_primary": img.is_primary,
-            }
-            for img in sorted(p.images or [], key=lambda i: (not i.is_primary, i.display_order))
-        ],
-        "variants": [
-            {
-                "id": v.id,
-                "sku": v.sku,
-                "size": v.size,
-                "colour_name": v.colour_name,
-                "colour_hex": v.colour_hex,
-                "mrp_paise": v.mrp_paise,
-                "selling_price_paise": v.selling_price_paise,
-                "cost_price_paise": v.cost_price_paise,
-                "stock_quantity": v.stock_quantity,
-                "reserved_quantity": v.reserved_quantity,
-                "available_stock": v.available_stock,
-                "low_stock_threshold": v.low_stock_threshold,
-                "is_available": v.is_available,
-                "garment_image_url": v.garment_image_url,
-            }
-            for v in (p.variants or [])
-        ],
-    }
+    return serialize_managed_product(p)
 
 
 @router.get("/products")
 def admin_list_products(
     status_filter: Optional[str] = None,
+    vendor_id: Optional[str] = None,
     q: Optional[str] = None,
     _u: User = Depends(require_permission("products:read")),
     db: Session = Depends(get_db),
 ):
     query = (
         db.query(Product)
-        .options(joinedload(Product.category), joinedload(Product.variants), joinedload(Product.images))
+        .options(
+            joinedload(Product.category),
+            joinedload(Product.variants),
+            joinedload(Product.images),
+            joinedload(Product.vendor).joinedload(User.vendor_profile),
+        )
         .order_by(Product.created_at.desc())
     )
     if status_filter:
         query = query.filter(Product.status == status_filter)
+    if vendor_id:
+        query = query.filter(Product.vendor_id == vendor_id)
     if q:
         term = f"%{q.lower()}%"
         query = query.filter(func.lower(Product.name).like(term) | func.lower(Product.sku).like(term))
@@ -521,17 +471,7 @@ def admin_list_products(
 
 
 def _resolve_valid_fk(db: Session, model: Any, raw_id: Optional[str]) -> Optional[str]:
-    if not raw_id or not str(raw_id).strip():
-        return None
-    val = str(raw_id).strip()
-    found = db.query(model).filter(model.id == val).first()
-    if found:
-        return found.id
-    if hasattr(model, "slug"):
-        by_slug = db.query(model).filter(model.slug == val).first()
-        if by_slug:
-            return by_slug.id
-    return None
+    return resolve_valid_fk(db, model, raw_id)
 
 
 @router.post("/products", status_code=201)
@@ -541,64 +481,19 @@ def admin_create_product(
     actor: User = Depends(require_permission("products:write")),
     db: Session = Depends(get_db),
 ):
-    sku_clean = payload.sku.strip()
-    if db.query(Product).filter(Product.sku == sku_clean).first():
-        raise HTTPException(status_code=409, detail=f"SKU '{sku_clean}' already exists. Please use a unique SKU.")
-
-    base_slug = payload.slug or _slugify(payload.name)
-    slug = base_slug
-    counter = 2
-    while db.query(Product).filter(Product.slug == slug).first():
-        slug = f"{base_slug}-{counter}"
-        counter += 1
-
-    data = payload.model_dump(exclude={"variants"})
-    data["slug"] = slug
-    data["sku"] = sku_clean
-    data["category_id"] = _resolve_valid_fk(db, Category, data.get("category_id"))
-    data["collection_id"] = _resolve_valid_fk(db, Collection, data.get("collection_id"))
-    data["size_chart_id"] = _resolve_valid_fk(db, SizeChart, data.get("size_chart_id"))
-
-    try:
-        prod = Product(**data)
-        db.add(prod)
-        db.flush()
-
-        for idx, v in enumerate(payload.variants):
-            v_sku = v.sku.strip()
-            suffix = 1
-            while db.query(ProductVariant).filter(ProductVariant.sku == v_sku).first():
-                v_sku = f"{v.sku.strip()}-{idx + 1}-{suffix}"
-                suffix += 1
-            var = ProductVariant(product_id=prod.id, **{**v.model_dump(), "sku": v_sku})
-            db.add(var)
-            db.flush()
-            if v.stock_quantity > 0:
-                db.add(
-                    InventoryTransaction(
-                        variant_id=var.id,
-                        transaction_type="initial",
-                        quantity_delta=v.stock_quantity,
-                        stock_after=v.stock_quantity,
-                        supplier_name=prod.supplier_name,
-                        unit_cost_paise=v.cost_price_paise,
-                        notes="Initial product creation stock",
-                        performed_by=actor.id,
-                    )
-                )
-
-        record_audit_log(db, actor.id, "product_create", "product", prod.id, {"name": prod.name, "sku": prod.sku}, request)
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=f"Could not save product due to duplicate or invalid reference: {exc.orig}")
-    prod = (
-        db.query(Product)
-        .options(joinedload(Product.category), joinedload(Product.variants), joinedload(Product.images))
-        .filter(Product.id == prod.id)
-        .first()
+    pdata = payload.model_dump(exclude={"variants", "vendor_id"})
+    vlist = [v.model_dump() for v in payload.variants]
+    target_vendor_id = _resolve_valid_fk(db, User, payload.vendor_id)
+    prod = create_managed_product(
+        db=db,
+        actor=actor,
+        product_data=pdata,
+        variants_data=vlist,
+        vendor_id=target_vendor_id,
     )
-    return _serialize_admin_product(prod)
+    record_audit_log(db, actor.id, "product_create", "product", prod.id, {"name": prod.name, "sku": prod.sku}, request)
+    db.commit()
+    return _serialize_admin_product(reload_managed_product(db, prod.id))
 
 
 @router.patch("/products/{product_id}")
@@ -627,13 +522,7 @@ def admin_update_product(
         )
     record_audit_log(db, actor.id, "product_update", "product", prod.id, updates, request)
     db.commit()
-    prod = (
-        db.query(Product)
-        .options(joinedload(Product.category), joinedload(Product.variants), joinedload(Product.images))
-        .filter(Product.id == prod.id)
-        .first()
-    )
-    return _serialize_admin_product(prod)
+    return _serialize_admin_product(reload_managed_product(db, prod.id))
 
 
 @router.delete("/products/{product_id}")
@@ -723,17 +612,27 @@ def admin_add_variant(
     actor: User = Depends(require_permission("products:write")),
     db: Session = Depends(get_db),
 ):
-    prod = db.query(Product).filter(Product.id == product_id).first()
+    prod = db.query(Product).options(joinedload(Product.variants)).filter(Product.id == product_id).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found.")
-    if db.query(ProductVariant).filter(ProductVariant.sku == payload.sku).first():
+    if payload.sku and db.query(ProductVariant).filter(ProductVariant.sku == payload.sku).first():
         raise HTTPException(status_code=409, detail="Variant SKU already exists.")
-    var = ProductVariant(product_id=product_id, **payload.model_dump())
+    v_sku = generate_unique_variant_sku(
+        db,
+        payload.sku,
+        prod.sku,
+        payload.colour_name,
+        payload.size,
+        len(prod.variants or []),
+    )
+    v_data = payload.model_dump()
+    v_data["sku"] = v_sku
+    var = ProductVariant(product_id=product_id, **v_data)
     db.add(var)
     db.flush()
-    record_audit_log(db, actor.id, "variant_create", "product_variant", var.id, payload.model_dump(), request)
+    record_audit_log(db, actor.id, "variant_create", "product_variant", var.id, v_data, request)
     db.commit()
-    return {"id": var.id, **payload.model_dump()}
+    return {"id": var.id, **v_data}
 
 
 class VariantUpdateIn(BaseModel):
@@ -835,31 +734,7 @@ async def admin_preview_image_colour(
     file: UploadFile = File(...),
     _actor: User = Depends(require_permission("products:write")),
 ):
-    raw = await file.read()
-    if not raw:
-        raise HTTPException(status_code=400, detail="Uploaded image is empty.")
-    if len(raw) > 10 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="Image exceeds 10 MB limit.")
-    try:
-        with Image.open(io.BytesIO(raw)) as img:
-            img = img.convert("RGB")
-            img.thumbnail((960, 960))
-            buf = io.BytesIO()
-            img.save(buf, format="WEBP", quality=88)
-            cleaned_bytes = buf.getvalue()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Please upload a valid JPG, PNG, or WebP garment photo.")
-
-    result = run_garment_analysis_bytes(cleaned_bytes)
-    return {
-        "dominant_colour_name": result.get("dominant_colour_name", "Neutral"),
-        "dominant_hex": result.get("dominant_hex", "#B89B5E"),
-        "colour_temperature": result.get("colour_temperature", "neutral"),
-        "confidence_score": float(result.get("confidence_score", 0.0)),
-        "palette": result.get("palette", []),
-        "recommended_undertones": result.get("recommendations", {}).get("recommended_undertones", []),
-        "styling_explanation": result.get("recommendations", {}).get("styling_explanation", ""),
-    }
+    return await analyze_preview_photo_bytes(file)
 
 
 # Product Image Upload + Automatic Real AI Colour Extraction
@@ -881,59 +756,20 @@ async def admin_upload_product_image(
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found.")
 
-    url, key, width, height, cleaned_bytes = await save_validated_image(file, folder="products")
-    order_idx = db.query(func.count(ProductImage.id)).filter(ProductImage.product_id == product_id).scalar() or 0
-    if is_primary:
-        db.query(ProductImage).filter(ProductImage.product_id == product_id).update(
-            {
-                "is_primary": False,
-                "display_order": ProductImage.display_order + 1,
-            },
-            synchronize_session=False,
-        )
-
-    img = ProductImage(
-        product_id=product_id,
-        variant_id=variant_id,
-        url=url,
-        storage_key=key,
-        alt_text=alt_text or prod.name,
+    res = await attach_product_image_with_ai(
+        db=db,
+        prod=prod,
+        file=file,
+        alt_text=alt_text,
         view_type=view_type,
         colour_name=colour_name,
-        display_order=0 if is_primary else int(order_idx),
-        is_primary=is_primary or order_idx == 0,
-        width=width,
-        height=height,
+        variant_id=variant_id,
+        is_primary=is_primary,
+        run_ai=run_ai,
     )
-    db.add(img)
-    db.flush()
-    record_audit_log(db, actor.id, "product_image_upload", "product_image", img.id, {"url": url}, request)
+    record_audit_log(db, actor.id, "product_image_upload", "product_image", res["image"]["id"], {"url": res["image"]["url"]}, request)
     db.commit()
-
-    ai_summary = None
-    if run_ai:
-        variant = db.query(ProductVariant).filter(ProductVariant.id == variant_id).first() if variant_id else None
-        analysis = process_product_image_ai(db, prod, cleaned_bytes, url, variant=variant)
-        ai_summary = {
-            "analysis_id": analysis.id,
-            "dominant_colour_name": analysis.dominant_colour_name,
-            "dominant_hex": analysis.dominant_hex,
-            "colour_temperature": analysis.colour_temperature,
-            "confidence_score": float(analysis.confidence_score),
-            "requires_manual_review": analysis.requires_manual_review,
-            "approval_status": analysis.approval_status,
-        }
-
-    return {
-        "image": {
-            "id": img.id,
-            "url": img.url,
-            "alt_text": img.alt_text,
-            "view_type": img.view_type,
-            "is_primary": img.is_primary,
-        },
-        "ai_analysis": ai_summary,
-    }
+    return res
 
 
 class ImageReorderItem(BaseModel):
@@ -1032,12 +868,21 @@ class StockAdjustIn(BaseModel):
 
 @router.get("/inventory")
 def admin_inventory_list(_u: User = Depends(require_permission("inventory:read")), db: Session = Depends(get_db)):
-    variants = db.query(ProductVariant).options(joinedload(ProductVariant.product)).all()
+    variants = (
+        db.query(ProductVariant)
+        .options(joinedload(ProductVariant.product).joinedload(Product.vendor).joinedload(User.vendor_profile))
+        .all()
+    )
     return [
         {
             "variant_id": v.id,
             "product_id": v.product_id,
             "product_name": v.product.name if v.product else "",
+            "vendor_name": (
+                v.product.vendor.vendor_profile.store_name
+                if v.product and v.product.vendor and v.product.vendor.vendor_profile
+                else (v.product.vendor.full_name if v.product and v.product.vendor else "SHAPE U House Collection")
+            ),
             "sku": v.sku,
             "size": v.size,
             "colour_name": v.colour_name,
@@ -1047,7 +892,6 @@ def admin_inventory_list(_u: User = Depends(require_permission("inventory:read")
             "low_stock_threshold": v.low_stock_threshold,
             "is_low_stock": 0 < v.available_stock <= v.low_stock_threshold,
             "is_out_of_stock": v.available_stock <= 0,
-            "cost_price_paise": v.cost_price_paise,
         }
         for v in variants
     ]
@@ -1737,3 +1581,154 @@ def admin_create_staff_user(
     record_audit_log(db, actor.id, "staff_create", "user", user.id, {"role": payload.role}, request)
     db.commit()
     return {"id": user.id, "email": user.email, "role": payload.role}
+
+
+# ---------------------------------------------------------------------------
+# Vendor Directory & Product Visibility for Admin
+# ---------------------------------------------------------------------------
+class AdminVendorCreateIn(BaseModel):
+    email: str
+    full_name: str = Field(min_length=2, max_length=150)
+    password: str = Field(min_length=8)
+    store_name: str = Field(min_length=2, max_length=180)
+    phone: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    gst_number: Optional[str] = None
+
+
+class AdminVendorUpdateIn(BaseModel):
+    status: Optional[str] = Field(default=None, pattern="^(active|pending|suspended)$")
+    is_verified: Optional[bool] = None
+    store_name: Optional[str] = Field(default=None, max_length=180)
+    notes: Optional[str] = None
+
+
+@router.get("/vendors")
+def admin_list_vendors(_u: User = Depends(require_permission("products:read")), db: Session = Depends(get_db)):
+    vendor_role = db.query(Role).filter(Role.name == "Vendor").first()
+    vendor_users: List[User] = []
+    if vendor_role:
+        vendor_users = (
+            db.query(User)
+            .join(UserRole, UserRole.user_id == User.id)
+            .options(joinedload(User.vendor_profile))
+            .filter(UserRole.role_id == vendor_role.id, User.deleted_at.is_(None))
+            .order_by(User.created_at.desc())
+            .all()
+        )
+
+    all_vendor_prods = (
+        db.query(Product)
+        .options(joinedload(Product.category), joinedload(Product.variants), joinedload(Product.images))
+        .filter(Product.vendor_id.isnot(None))
+        .order_by(Product.created_at.desc())
+        .all()
+    )
+    prods_by_vendor: Dict[str, List[Product]] = {}
+    for p in all_vendor_prods:
+        prods_by_vendor.setdefault(p.vendor_id, []).append(p)
+
+    results = []
+    for vu in vendor_users:
+        vp = vu.vendor_profile
+        v_prods = prods_by_vendor.get(vu.id, [])
+        all_vars = [v for p in v_prods for v in (p.variants or [])]
+        total_stock = sum(v.stock_quantity or 0 for v in all_vars)
+        total_available = sum(v.available_stock for v in all_vars if v.is_available)
+        results.append(
+            {
+                "user_id": vu.id,
+                "full_name": vu.full_name,
+                "email": vu.email,
+                "phone": vu.phone or (vp.contact_phone if vp else None),
+                "store_name": vp.store_name if vp else f"{vu.full_name} Boutique",
+                "city": vp.city if vp else None,
+                "state": vp.state if vp else None,
+                "gst_number": vp.gst_number if vp else None,
+                "status": vp.status if vp else "active",
+                "is_verified": vp.is_verified if vp else True,
+                "notes": vp.notes if vp else None,
+                "created_at": vu.created_at.isoformat() if vu.created_at else None,
+                "product_count": len(v_prods),
+                "live_product_count": sum(1 for p in v_prods if p.status == "published"),
+                "total_stock_units": total_stock,
+                "total_available_units": total_available,
+                "products": [_serialize_admin_product(p) for p in v_prods],
+            }
+        )
+    return results
+
+
+@router.post("/vendors", status_code=201)
+def admin_create_vendor(
+    payload: AdminVendorCreateIn,
+    request: Request,
+    actor: User = Depends(require_permission("products:write")),
+    db: Session = Depends(get_db),
+):
+    ensure_default_roles(db)
+    email = payload.email.lower().strip()
+    if db.query(User).filter(User.email == email).first():
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    if payload.phone and db.query(User).filter(User.phone == payload.phone.strip()).first():
+        raise HTTPException(status_code=409, detail="Phone number already registered.")
+
+    user = User(
+        email=email,
+        phone=payload.phone.strip() if payload.phone else None,
+        full_name=payload.full_name.strip(),
+        password_hash=hash_password(payload.password),
+        is_active=True,
+        is_email_verified=True,
+    )
+    db.add(user)
+    db.flush()
+    v_role = db.query(Role).filter(Role.name == "Vendor").first()
+    db.add(UserRole(user_id=user.id, role_id=v_role.id, assigned_by=actor.id))
+    db.add(
+        VendorProfile(
+            user_id=user.id,
+            store_name=payload.store_name.strip(),
+            contact_phone=user.phone,
+            city=(payload.city or "").strip() or None,
+            state=(payload.state or "").strip() or None,
+            gst_number=(payload.gst_number or "").strip() or None,
+            status="active",
+            is_verified=True,
+        )
+    )
+    record_audit_log(db, actor.id, "vendor_create", "user", user.id, {"store_name": payload.store_name}, request)
+    db.commit()
+    return {"user_id": user.id, "email": user.email, "store_name": payload.store_name}
+
+
+@router.patch("/vendors/{vendor_user_id}")
+def admin_update_vendor(
+    vendor_user_id: str,
+    payload: AdminVendorUpdateIn,
+    request: Request,
+    actor: User = Depends(require_permission("products:write")),
+    db: Session = Depends(get_db),
+):
+    vu = db.query(User).options(joinedload(User.vendor_profile)).filter(User.id == vendor_user_id).first()
+    if not vu:
+        raise HTTPException(status_code=404, detail="Vendor not found.")
+    vp = vu.vendor_profile
+    if not vp:
+        vp = VendorProfile(user_id=vu.id, store_name=f"{vu.full_name} Boutique")
+        db.add(vp)
+        db.flush()
+    updates = payload.model_dump(exclude_unset=True)
+    for k, v in updates.items():
+        if v is not None:
+            setattr(vp, k, v)
+    record_audit_log(db, actor.id, "vendor_update", "vendor_profile", vp.id, updates, request)
+    db.commit()
+    return {
+        "user_id": vu.id,
+        "store_name": vp.store_name,
+        "status": vp.status,
+        "is_verified": vp.is_verified,
+        "notes": vp.notes,
+    }

@@ -10,13 +10,19 @@ function AccountContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialTab = searchParams.get("tab") || "profile";
+  const initialPortal = searchParams.get("portal") === "vendor" ? "vendor" : "customer";
   const { user, refreshUser, logout, colourProfile } = useStore();
 
+  const [portalType, setPortalType] = useState<"customer" | "vendor">(initialPortal);
   const [authMode, setAuthMode] = useState<"login" | "register" | "reset">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
+  const [storeName, setStoreName] = useState("");
+  const [vendorCity, setVendorCity] = useState("");
+  const [vendorState, setVendorState] = useState("Tamil Nadu");
+  const [gstNumber, setGstNumber] = useState("");
   const [authMsg, setAuthMsg] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [providers, setProviders] = useState<any>({});
@@ -50,6 +56,10 @@ function AccountContent() {
       router.replace("/admin/dashboard");
       return;
     }
+    if (user.is_vendor) {
+      router.replace("/vendor/dashboard");
+      return;
+    }
     setProfileName(user.full_name || "");
     setProfilePhone(user.phone || "");
     apiFetch<any[]>("/orders").then(setOrders).catch(() => {});
@@ -68,7 +78,11 @@ function AccountContent() {
         setPassword("");
         const res = await apiFetch<any>("/auth/login", {
           method: "POST",
-          body: JSON.stringify({ email: submittedEmail, password: submittedPassword }),
+          body: JSON.stringify({
+            email: submittedEmail,
+            password: submittedPassword,
+            require_vendor: portalType === "vendor",
+          }),
         });
         setStoredTokens(res.access_token, res.refresh_token);
         const me = await refreshUser();
@@ -76,13 +90,31 @@ function AccountContent() {
           router.replace("/admin/dashboard");
           return;
         }
+        if (me?.is_vendor) {
+          router.replace("/vendor/dashboard");
+          return;
+        }
       } else if (authMode === "register") {
         const res = await apiFetch<any>("/auth/register", {
           method: "POST",
-          body: JSON.stringify({ email: email.trim(), password, full_name: fullName, phone: phone || null }),
+          body: JSON.stringify({
+            email: email.trim(),
+            password,
+            full_name: fullName,
+            phone: phone || null,
+            account_type: portalType,
+            store_name: portalType === "vendor" ? storeName.trim() : null,
+            city: portalType === "vendor" ? vendorCity.trim() || null : null,
+            state: portalType === "vendor" ? vendorState.trim() || null : null,
+            gst_number: portalType === "vendor" ? gstNumber.trim() || null : null,
+          }),
         });
         setStoredTokens(res.access_token, res.refresh_token);
-        await refreshUser();
+        const me = await refreshUser();
+        if (me?.is_vendor) {
+          router.replace("/vendor/dashboard");
+          return;
+        }
       } else {
         const res = await apiFetch<any>("/auth/password-reset/request", {
           method: "POST",
@@ -152,37 +184,108 @@ function AccountContent() {
 
   if (!user) {
     return (
-      <div className="max-w-md mx-auto px-4 py-16">
-        <div className="bg-white border border-champagne/45 p-8 space-y-6">
+      <div className="max-w-md mx-auto px-4 py-10 sm:py-16">
+        <div className="bg-white border border-champagne/45 p-6 sm:p-8 space-y-6">
           <div className="text-center space-y-1">
             <p className="font-ui text-[11px] uppercase tracking-[0.22em] text-champagne">
               SHAPE U Atelier
             </p>
-            <h1 className="font-display text-4xl text-obsidian">
+            <h1 className="font-display text-3xl sm:text-4xl text-obsidian">
               {authMode === "login"
-                ? "Sign In"
+                ? portalType === "vendor"
+                  ? "Vendor Partner Sign In"
+                  : "Customer Sign In"
                 : authMode === "register"
-                ? "Create Account"
+                ? portalType === "vendor"
+                  ? "Register Vendor Boutique"
+                  : "Create Customer Account"
                 : "Reset Password"}
             </h1>
           </div>
 
-          <form onSubmit={handleAuthSubmit} className="space-y-4">
+          {/* Customer vs Vendor Partner Portal Switcher */}
+          {authMode !== "reset" && (
+            <div className="grid grid-cols-2 border border-champagne/50 bg-ivory p-1 gap-1 text-xs font-ui uppercase tracking-wider">
+              <button
+                type="button"
+                onClick={() => {
+                  setPortalType("customer");
+                  setAuthMsg(null);
+                }}
+                className={`py-2.5 min-h-[40px] transition-colors ${
+                  portalType === "customer"
+                    ? "bg-obsidian text-ivory font-semibold"
+                    : "text-muted hover:text-obsidian"
+                }`}
+              >
+                Customer Login
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPortalType("vendor");
+                  setAuthMsg(null);
+                }}
+                className={`py-2.5 min-h-[40px] transition-colors ${
+                  portalType === "vendor"
+                    ? "bg-obsidian text-ivory font-semibold"
+                    : "text-muted hover:text-obsidian"
+                }`}
+              >
+                Vendor Login
+              </button>
+            </div>
+          )}
+
+          <form onSubmit={handleAuthSubmit} className="space-y-3.5">
             {authMode === "register" && (
               <>
+                {portalType === "vendor" && (
+                  <input
+                    required
+                    placeholder="Boutique / Business Store Name *"
+                    value={storeName}
+                    onChange={(e) => setStoreName(e.target.value)}
+                    className="input-editorial"
+                  />
+                )}
                 <input
                   required
-                  placeholder="Full Name"
+                  placeholder={portalType === "vendor" ? "Owner Full Name *" : "Full Name *"}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   className="input-editorial"
                 />
                 <input
-                  placeholder="Mobile Number (optional)"
+                  placeholder={portalType === "vendor" ? "Business Mobile Number" : "Mobile Number (optional)"}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   className="input-editorial"
                 />
+                {portalType === "vendor" && (
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        placeholder="City"
+                        value={vendorCity}
+                        onChange={(e) => setVendorCity(e.target.value)}
+                        className="input-editorial"
+                      />
+                      <input
+                        placeholder="State"
+                        value={vendorState}
+                        onChange={(e) => setVendorState(e.target.value)}
+                        className="input-editorial"
+                      />
+                    </div>
+                    <input
+                      placeholder="GST Number (Optional)"
+                      value={gstNumber}
+                      onChange={(e) => setGstNumber(e.target.value)}
+                      className="input-editorial"
+                    />
+                  </>
+                )}
               </>
             )}
             <input
@@ -204,13 +307,17 @@ function AccountContent() {
                 className="input-editorial"
               />
             )}
-            <button type="submit" disabled={authBusy} className="btn-primary w-full">
+            <button type="submit" disabled={authBusy} className="btn-primary w-full min-h-[44px]">
               {authBusy
                 ? "Please wait..."
                 : authMode === "login"
-                ? "Sign In"
+                ? portalType === "vendor"
+                  ? "Sign In to Vendor Portal"
+                  : "Sign In as Customer"
                 : authMode === "register"
-                ? "Register"
+                ? portalType === "vendor"
+                  ? "Create Vendor Account"
+                  : "Register Customer Account"
                 : "Send Reset Instructions"}
             </button>
           </form>
@@ -226,7 +333,9 @@ function AccountContent() {
           <div className="flex flex-col gap-2 text-center text-xs font-ui text-muted pt-3 border-t border-beige">
             {authMode !== "register" ? (
               <button type="button" onClick={() => setAuthMode("register")} className="hover:text-obsidian underline">
-                New to SHAPE U? Create an account
+                {portalType === "vendor"
+                  ? "New vendor partner? Register your boutique"
+                  : "New to SHAPE U? Create a customer account"}
               </button>
             ) : (
               <button type="button" onClick={() => setAuthMode("login")} className="hover:text-obsidian underline">
@@ -244,10 +353,10 @@ function AccountContent() {
     );
   }
 
-  if (user.is_admin) {
+  if (user.is_admin || user.is_vendor) {
     return (
       <div className="min-h-[50vh] flex items-center justify-center px-4 text-sm font-ui text-muted">
-        Opening SHAPE U Admin Dashboard...
+        Opening SHAPE U {user.is_admin ? "Admin Dashboard" : "Vendor Portal"}...
       </div>
     );
   }

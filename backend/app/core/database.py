@@ -49,6 +49,7 @@ def ensure_schema_extensions():
             ("tryon_approved", "BOOLEAN NOT NULL DEFAULT TRUE" if is_pg else "BOOLEAN NOT NULL DEFAULT 1"),
             ("fashn_category", "VARCHAR(32) NOT NULL DEFAULT 'auto'"),
             ("garment_photo_type", "VARCHAR(24) NOT NULL DEFAULT 'auto'"),
+            ("vendor_id", "VARCHAR(36)"),
         ],
         "product_variants": [
             ("garment_image_url", "VARCHAR(600)"),

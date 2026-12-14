@@ -11,6 +11,17 @@ export interface AuthUser {
   full_name: string;
   roles: string[];
   is_admin: boolean;
+  is_vendor?: boolean;
+  vendor_profile?: {
+    id: string;
+    store_name: string;
+    contact_phone?: string | null;
+    city?: string | null;
+    state?: string | null;
+    gst_number?: string | null;
+    status: string;
+    is_verified: boolean;
+  } | null;
   mfa_enabled: boolean;
   preferred_language: Lang;
 }

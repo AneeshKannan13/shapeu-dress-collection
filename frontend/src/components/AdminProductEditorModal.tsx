@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Plus, Save, Trash2, Upload, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { PRODUCT_STATUS_OPTIONS } from "@/lib/productStatus";
 
 interface AdminProductEditorModalProps {
   product: any;
@@ -35,7 +36,6 @@ export function AdminProductEditorModal({
     wash_care: product.wash_care || "",
     mrp_inr: String((product.mrp_paise || 0) / 100),
     selling_inr: String((product.selling_price_paise || 0) / 100),
-    cost_inr: product.cost_price_paise != null ? String(product.cost_price_paise / 100) : "",
     tax_pct: String((product.tax_rate_bps ?? 500) / 100),
     shipping_details: product.shipping_details || "",
     return_eligible: product.return_eligible ?? true,
@@ -54,10 +54,8 @@ export function AdminProductEditorModal({
     size: "L",
     colour_name: product.variants?.[0]?.colour_name || "Soft Lavender",
     colour_hex: product.variants?.[0]?.colour_hex || "#C5B4D6",
-    sku: "",
     mrp_inr: String((product.mrp_paise || 0) / 100),
     selling_inr: String((product.selling_price_paise || 0) / 100),
-    cost_inr: product.cost_price_paise != null ? String(product.cost_price_paise / 100) : "",
     stock_quantity: "10",
   });
   const [uploadViewType, setUploadViewType] = useState("front");
@@ -70,12 +68,18 @@ export function AdminProductEditorModal({
         ...v,
         mrp_inr: String((v.mrp_paise || 0) / 100),
         selling_inr: String((v.selling_price_paise || 0) / 100),
-        cost_inr: v.cost_price_paise != null ? String(v.cost_price_paise / 100) : "",
         stock_str: String(v.stock_quantity ?? 0),
+        customPrice: false,
       }))
     );
     setImages(product.images || []);
   }, [product]);
+
+  const handleBasePriceSync = (field: "mrp_inr" | "selling_inr", value: string) => {
+    setForm((prev) => ({ ...prev, [field]: value }));
+    setNewVariant((prev) => ({ ...prev, [field]: value }));
+    setVariants((prev) => prev.map((v) => (v.customPrice ? v : { ...v, [field]: value })));
+  };
 
   const showMsg = (type: "ok" | "err", text: string) => setStatusMsg({ type, text });
 
@@ -102,7 +106,6 @@ export function AdminProductEditorModal({
           wash_care: form.wash_care || null,
           mrp_paise: Math.max(0, Math.round(Number(form.mrp_inr || 0) * 100)),
           selling_price_paise: Math.max(0, Math.round(Number(form.selling_inr || 0) * 100)),
-          cost_price_paise: form.cost_inr !== "" ? Math.max(0, Math.round(Number(form.cost_inr) * 100)) : null,
           tax_rate_bps: Math.max(0, Math.round(Number(form.tax_pct || 0) * 100)),
           shipping_details: form.shipping_details || null,
           return_eligible: form.return_eligible,
@@ -136,7 +139,6 @@ export function AdminProductEditorModal({
           colour_hex: v.colour_hex,
           mrp_paise: Math.max(0, Math.round(Number(v.mrp_inr || 0) * 100)),
           selling_price_paise: Math.max(0, Math.round(Number(v.selling_inr || 0) * 100)),
-          cost_price_paise: v.cost_inr !== "" ? Math.max(0, Math.round(Number(v.cost_inr) * 100)) : null,
           stock_quantity: Math.max(0, Math.round(Number(v.stock_str || 0))),
           is_available: v.is_available,
         }),
@@ -170,20 +172,14 @@ export function AdminProductEditorModal({
     setBusy(true);
     setStatusMsg(null);
     try {
-      const autoSku =
-        newVariant.sku.trim() ||
-        `${product.sku}-${newVariant.colour_name.slice(0, 3).toUpperCase()}-${newVariant.size.toUpperCase()}-${Math.floor(10 + Math.random() * 89)}`;
       const created = await apiFetch<any>(`/admin/products/${product.id}/variants`, {
         method: "POST",
         body: JSON.stringify({
-          sku: autoSku,
           size: newVariant.size.trim(),
           colour_name: newVariant.colour_name.trim(),
           colour_hex: newVariant.colour_hex,
           mrp_paise: Math.max(0, Math.round(Number(newVariant.mrp_inr || 0) * 100)),
           selling_price_paise: Math.max(0, Math.round(Number(newVariant.selling_inr || 0) * 100)),
-          cost_price_paise:
-            newVariant.cost_inr !== "" ? Math.max(0, Math.round(Number(newVariant.cost_inr) * 100)) : null,
           stock_quantity: Math.max(0, Math.round(Number(newVariant.stock_quantity || 0))),
           is_available: true,
         }),
@@ -194,11 +190,10 @@ export function AdminProductEditorModal({
           ...created,
           mrp_inr: String((created.mrp_paise || 0) / 100),
           selling_inr: String((created.selling_price_paise || 0) / 100),
-          cost_inr: created.cost_price_paise != null ? String(created.cost_price_paise / 100) : "",
           stock_str: String(created.stock_quantity ?? 0),
+          customPrice: false,
         },
       ]);
-      setNewVariant({ ...newVariant, sku: "" });
       showMsg("ok", `Added variant ${created.colour_name} / ${created.size}.`);
       onUpdated("New variant added.");
     } catch (err: any) {
@@ -281,7 +276,7 @@ export function AdminProductEditorModal({
         <div className="flex items-center justify-between border-b border-champagne/40 pb-4">
           <div>
             <p className="font-ui text-[10px] uppercase tracking-[0.2em] text-champagne">
-              Edit Garment · SKU {product.sku}
+              Edit Garment · {product.vendor_name || "SHAPE U House Collection"}
             </p>
             <h2 className="font-display text-3xl text-obsidian">{product.name}</h2>
           </div>
@@ -323,11 +318,11 @@ export function AdminProductEditorModal({
               <input value={form.name_ta} onChange={(e) => setForm({ ...form, name_ta: e.target.value })} className="input-editorial" />
             </div>
             <div>
-              <label className="block font-ui uppercase text-muted mb-1">Status</label>
+              <label className="block font-ui uppercase text-muted mb-1">Listing Status</label>
               <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className="input-editorial">
-                <option value="published">Published (Live)</option>
-                <option value="draft">Draft (Hidden)</option>
-                <option value="archived">Archived</option>
+                {PRODUCT_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
               </select>
             </div>
             <div>
@@ -355,15 +350,11 @@ export function AdminProductEditorModal({
 
             <div>
               <label className="block font-ui uppercase text-muted mb-1">Base MRP (₹) *</label>
-              <input required type="number" step="0.01" min="0" value={form.mrp_inr} onChange={(e) => setForm({ ...form, mrp_inr: e.target.value })} className="input-editorial" />
+              <input required type="number" step="0.01" min="0" value={form.mrp_inr} onChange={(e) => handleBasePriceSync("mrp_inr", e.target.value)} className="input-editorial" />
             </div>
             <div>
               <label className="block font-ui uppercase text-muted mb-1">Base Selling Price (₹) *</label>
-              <input required type="number" step="0.01" min="0" value={form.selling_inr} onChange={(e) => setForm({ ...form, selling_inr: e.target.value })} className="input-editorial" />
-            </div>
-            <div>
-              <label className="block font-ui uppercase text-muted mb-1">Purchase Cost (₹ · Admin Only)</label>
-              <input type="number" step="0.01" min="0" value={form.cost_inr} onChange={(e) => setForm({ ...form, cost_inr: e.target.value })} className="input-editorial" />
+              <input required type="number" step="0.01" min="0" value={form.selling_inr} onChange={(e) => handleBasePriceSync("selling_inr", e.target.value)} className="input-editorial font-semibold" />
             </div>
 
             <div>
@@ -434,7 +425,7 @@ export function AdminProductEditorModal({
               2. Size &amp; Colour Variants — Assign Individual Prices &amp; Stock
             </h3>
             <p className="text-xs text-muted mt-0.5">
-              Set distinct MRP, Selling Price (₹), Cost, and Stock for every size and colour combination (e.g., M ₹899, XL ₹949, XXL ₹999).
+              Base MRP &amp; Base Selling Price above automatically fill sizes below unless you set a custom size price.
             </p>
           </div>
 
@@ -489,7 +480,7 @@ export function AdminProductEditorModal({
                     value={v.mrp_inr}
                     onChange={(e) => {
                       const next = [...variants];
-                      next[idx] = { ...v, mrp_inr: e.target.value };
+                      next[idx] = { ...v, mrp_inr: e.target.value, customPrice: true };
                       setVariants(next);
                     }}
                     className="input-editorial py-1.5"
@@ -503,7 +494,7 @@ export function AdminProductEditorModal({
                     value={v.selling_inr}
                     onChange={(e) => {
                       const next = [...variants];
-                      next[idx] = { ...v, selling_inr: e.target.value };
+                      next[idx] = { ...v, selling_inr: e.target.value, customPrice: true };
                       setVariants(next);
                     }}
                     className="input-editorial py-1.5 font-semibold"

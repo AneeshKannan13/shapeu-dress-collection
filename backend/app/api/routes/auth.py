@@ -15,6 +15,7 @@ from app.core.security import (
     hash_password,
     hash_token,
     is_admin_roles,
+    is_vendor_roles,
     verify_mfa_code,
     verify_password,
 )
@@ -26,6 +27,7 @@ from app.models.models import (
     Role,
     User,
     UserRole,
+    VendorProfile,
 )
 from app.services.audit import ensure_default_roles, record_audit_log
 
@@ -39,6 +41,11 @@ class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=150)
     phone: Optional[str] = Field(default=None, max_length=20)
     preferred_language: str = Field(default="en", pattern="^(en|ta)$")
+    account_type: str = Field(default="customer", pattern="^(customer|vendor)$")
+    store_name: Optional[str] = Field(default=None, max_length=180)
+    city: Optional[str] = Field(default=None, max_length=100)
+    state: Optional[str] = Field(default=None, max_length=100)
+    gst_number: Optional[str] = Field(default=None, max_length=40)
 
 
 class LoginRequest(BaseModel):
@@ -46,6 +53,7 @@ class LoginRequest(BaseModel):
     password: str
     mfa_code: Optional[str] = None
     require_admin: bool = False
+    require_vendor: bool = False
 
 
 class RefreshRequest(BaseModel):
@@ -89,6 +97,7 @@ class MfaVerifyIn(BaseModel):
 
 
 def _serialize_user(user: User) -> dict:
+    vp = user.vendor_profile
     return {
         "id": user.id,
         "email": user.email,
@@ -96,6 +105,7 @@ def _serialize_user(user: User) -> dict:
         "full_name": user.full_name,
         "roles": user.role_names,
         "is_admin": is_admin_roles(user.role_names),
+        "is_vendor": is_vendor_roles(user.role_names),
         "mfa_enabled": user.mfa_enabled,
         "preferred_language": user.preferred_language,
         "created_at": user.created_at.isoformat() if user.created_at else None,
@@ -104,6 +114,20 @@ def _serialize_user(user: User) -> dict:
             "marketing_opt_in": user.customer_profile.marketing_opt_in if user.customer_profile else False,
             "analytics_consent": user.customer_profile.analytics_consent if user.customer_profile else False,
         },
+        "vendor_profile": (
+            {
+                "id": vp.id,
+                "store_name": vp.store_name,
+                "contact_phone": vp.contact_phone,
+                "city": vp.city,
+                "state": vp.state,
+                "gst_number": vp.gst_number,
+                "status": vp.status,
+                "is_verified": vp.is_verified,
+            }
+            if vp
+            else None
+        ),
     }
 
 
@@ -165,14 +189,35 @@ def register(payload: RegisterRequest, request: Request, response: Response, db:
     db.add(user)
     db.flush()
 
-    customer_role = db.query(Role).filter(Role.name == "Customer").first()
-    db.add(UserRole(user_id=user.id, role_id=customer_role.id))
-    db.add(CustomerProfile(user_id=user.id))
+    if payload.account_type == "vendor":
+        vendor_role = db.query(Role).filter(Role.name == "Vendor").first()
+        db.add(UserRole(user_id=user.id, role_id=vendor_role.id))
+        store_title = (payload.store_name or "").strip() or f"{user.full_name} Boutique"
+        db.add(
+            VendorProfile(
+                user_id=user.id,
+                store_name=store_title,
+                contact_phone=user.phone,
+                city=(payload.city or "").strip() or None,
+                state=(payload.state or "").strip() or None,
+                gst_number=(payload.gst_number or "").strip() or None,
+                status="active",
+                is_verified=True,
+            )
+        )
+    else:
+        customer_role = db.query(Role).filter(Role.name == "Customer").first()
+        db.add(UserRole(user_id=user.id, role_id=customer_role.id))
+        db.add(CustomerProfile(user_id=user.id))
     db.commit()
 
     user = (
         db.query(User)
-        .options(joinedload(User.user_roles).joinedload(UserRole.role), joinedload(User.customer_profile))
+        .options(
+            joinedload(User.user_roles).joinedload(UserRole.role),
+            joinedload(User.customer_profile),
+            joinedload(User.vendor_profile),
+        )
         .filter(User.id == user.id)
         .first()
     )
@@ -184,7 +229,11 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
     email = payload.email.lower().strip()
     user = (
         db.query(User)
-        .options(joinedload(User.user_roles).joinedload(UserRole.role), joinedload(User.customer_profile))
+        .options(
+            joinedload(User.user_roles).joinedload(UserRole.role),
+            joinedload(User.customer_profile),
+            joinedload(User.vendor_profile),
+        )
         .filter(User.email == email, User.deleted_at.is_(None))
         .first()
     )
@@ -193,6 +242,18 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
 
     if payload.require_admin and not is_admin_roles(user.role_names):
         raise HTTPException(status_code=403, detail="Administrator credentials required.")
+
+    if payload.require_vendor and not is_vendor_roles(user.role_names) and not is_admin_roles(user.role_names):
+        raise HTTPException(
+            status_code=403,
+            detail="This portal is for registered Vendor Partner accounts. Please switch to Customer Login or register as a Vendor.",
+        )
+
+    if is_vendor_roles(user.role_names) and user.vendor_profile and user.vendor_profile.status == "suspended":
+        raise HTTPException(
+            status_code=403,
+            detail="Your vendor partner account has been paused by SHAPE U administration.",
+        )
 
     if user.mfa_enabled:
         if not payload.mfa_code:
@@ -230,7 +291,11 @@ def refresh_session(payload: RefreshRequest, request: Request, response: Respons
     token_row.revoked_at = now
     user = (
         db.query(User)
-        .options(joinedload(User.user_roles).joinedload(UserRole.role), joinedload(User.customer_profile))
+        .options(
+            joinedload(User.user_roles).joinedload(UserRole.role),
+            joinedload(User.customer_profile),
+            joinedload(User.vendor_profile),
+        )
         .filter(User.id == token_row.user_id, User.is_active == True, User.deleted_at.is_(None))
         .first()
     )
@@ -317,7 +382,11 @@ def auth_providers():
 def get_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     user = (
         db.query(User)
-        .options(joinedload(User.user_roles).joinedload(UserRole.role), joinedload(User.customer_profile))
+        .options(
+            joinedload(User.user_roles).joinedload(UserRole.role),
+            joinedload(User.customer_profile),
+            joinedload(User.vendor_profile),
+        )
         .filter(User.id == user.id)
         .first()
     )
